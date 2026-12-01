@@ -1,0 +1,350 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:async';
+import 'package:http/http.dart' as http;
+import '../models/order.dart';
+import '../models/menu_item.dart';
+import '../models/report.dart';
+
+class TableDto {
+  final int tableId;
+  final String tableCode;
+  final String tableName;
+
+  TableDto({
+    required this.tableId,
+    required this.tableCode,
+    required this.tableName,
+  });
+
+  factory TableDto.fromJson(Map<String, dynamic> json) {
+    return TableDto(
+      tableId: json['tableId'] ?? 0,
+      tableCode: json['tableCode'] ?? '',
+      tableName: json['tableName'] ?? '',
+    );
+  }
+}
+
+class KitchenQueueDto {
+  final int queueId;
+  final int orderId;
+  final String tableCode;
+  final String itemName;
+  final int quantity;
+  final String? note;
+  final String status;
+  final DateTime orderedAt;
+
+  KitchenQueueDto({
+    required this.queueId,
+    required this.orderId,
+    required this.tableCode,
+    required this.itemName,
+    required this.quantity,
+    this.note,
+    required this.status,
+    required this.orderedAt,
+  });
+
+  factory KitchenQueueDto.fromJson(Map<String, dynamic> json) {
+    return KitchenQueueDto(
+      queueId: json['queueId'] ?? 0,
+      orderId: json['orderId'] ?? 0,
+      tableCode: json['tableCode'] ?? '',
+      itemName: json['itemName'] ?? '',
+      quantity: json['quantity'] ?? 1,
+      note: json['note'],
+      status: json['status'] ?? 'waiting',
+      orderedAt: DateTime.parse(json['orderedAt']),
+    );
+  }
+}
+
+class ApiService {
+  // Máy ảo Android gọi về máy tính chạy API qua địa chỉ đặc biệt 10.0.2.2.
+  // Chạy trên điện thoại thật: đổi thành IP LAN của máy tính, vd 192.168.1.5,
+  // hoặc build với: flutter run --dart-define=API_URL=http://192.168.1.5:5049/api
+  static const String baseUrl = String.fromEnvironment(
+    'API_URL',
+    defaultValue: 'http://10.0.2.2:5049/api',
+  );
+  static const Duration timeoutDuration = Duration(seconds: 10);
+
+  static Future<List<MenuItem>> getMenuItems() async {
+    try {
+      final response = await http
+          .get(Uri.parse('$baseUrl/menuitems'))
+          .timeout(timeoutDuration);
+      if (response.statusCode == 200) {
+        final jsonResponse = jsonDecode(response.body);
+        if (jsonResponse['success'] == true) {
+          return (jsonResponse['data'] as List)
+              .map((item) => MenuItem.fromJson(item))
+              .toList();
+        }
+      }
+      throw Exception('Failed to load menu items');
+    } catch (e) {
+      _handleError(e);
+      rethrow;
+    }
+  }
+
+  static void _handleError(dynamic e) {
+    if (e is http.ClientException || e is SocketException || e is TimeoutException) {
+      // These will be caught by the UI to show the "Server connection lost" message
+      throw Exception('Mất kết nối tới server API. Vui lòng kiểm tra lại mạng hoặc server.');
+    }
+  }
+
+  static Future<List<TableDto>> getTables() async {
+    final response = await http
+        .get(Uri.parse('$baseUrl/tables'))
+        .timeout(timeoutDuration);
+    if (response.statusCode == 200) {
+      final jsonResponse = jsonDecode(response.body);
+      if (jsonResponse['success'] == true) {
+        return (jsonResponse['data'] as List)
+            .map((item) => TableDto.fromJson(item))
+            .toList();
+      }
+    }
+    throw Exception('Failed to load tables');
+  }
+
+  static Future<OrderResponseDto> postOrder(
+    String tableCode,
+    List<dynamic> cartItems,
+    double totalAmount, {
+    String? customerEmail,
+  }) async {
+    if (tableCode.isEmpty) {
+      throw Exception('Mã bàn không được để trống.');
+    }
+
+    final tables = await getTables();
+    final table = tables.firstWhere(
+      (t) => t.tableCode == tableCode,
+      orElse: () => throw Exception('Mã bàn không tồn tại: $tableCode'),
+    );
+
+    int tableId = table.tableId;
+    int sessionId;
+
+    final rawTablesResponse = await http
+        .get(Uri.parse('$baseUrl/tables'))
+        .timeout(timeoutDuration);
+    final rawTablesJson = jsonDecode(rawTablesResponse.body);
+    final rawTable = (rawTablesJson['data'] as List).firstWhere(
+      (t) => t['tableCode'] == tableCode,
+    );
+
+    if (rawTable['sessionId'] != null) {
+      sessionId = rawTable['sessionId'];
+    } else {
+      final sessionResponse = await http
+          .post(
+            Uri.parse('$baseUrl/tablesessions/open'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({"tableId": tableId}),
+          )
+          .timeout(timeoutDuration);
+
+      if (sessionResponse.statusCode == 200 ||
+          sessionResponse.statusCode == 201) {
+        final sessionJson = jsonDecode(sessionResponse.body);
+        sessionId = sessionJson['data']['sessionId'];
+      } else {
+        throw Exception('Không thể mở phiên mới cho bàn này');
+      }
+    }
+
+    final payload = {
+      "sessionId": sessionId,
+      "tableId": tableId,
+      "tableCode": tableCode,
+      "totalAmount": totalAmount,
+      "customerEmail": customerEmail,
+      "zaloPayOrderId": "SIM_${DateTime.now().millisecondsSinceEpoch}",
+      "note": "",
+      "items": cartItems
+          .map(
+            (item) => {
+              "menuItemId": item.menuItemId,
+              "quantity": item.quantity,
+              "note": item.note ?? "",
+            },
+          )
+          .toList(),
+    };
+
+    final response = await http
+        .post(
+          Uri.parse('$baseUrl/orders'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode(payload),
+        )
+        .timeout(timeoutDuration);
+
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      final jsonResponse = jsonDecode(response.body);
+      if (jsonResponse['success'] == true) {
+        return OrderResponseDto.fromJson(jsonResponse['data']);
+      } else {
+        throw Exception(jsonResponse['message'] ?? 'Failed to create order');
+      }
+    } else {
+      throw Exception('Lỗi Server: ${response.statusCode}');
+    }
+  }
+
+  static Future<List<KitchenQueueDto>> getKitchenQueue() async {
+    final response = await http
+        .get(Uri.parse('$baseUrl/kitchen/queue'))
+        .timeout(timeoutDuration);
+    if (response.statusCode == 200) {
+      final jsonResponse = jsonDecode(response.body);
+      if (jsonResponse['success'] == true) {
+        return (jsonResponse['data'] as List)
+            .map((item) => KitchenQueueDto.fromJson(item))
+            .toList();
+      }
+    }
+    throw Exception('Failed to load kitchen queue');
+  }
+
+  static Future<void> updateKitchenStatus(int queueId, String status) async {
+    final response = await http
+        .put(
+          Uri.parse('$baseUrl/kitchen/status/$queueId'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode(status),
+        )
+        .timeout(timeoutDuration);
+
+    if (response.statusCode != 200) {
+      throw Exception('Failed to update kitchen status');
+    }
+  }
+
+  static Future<List<OrderResponseDto>> getOrdersBySession(
+    int sessionId,
+  ) async {
+    final response = await http
+        .get(Uri.parse('$baseUrl/orders/session/$sessionId'))
+        .timeout(timeoutDuration);
+    if (response.statusCode == 200) {
+      final jsonResponse = jsonDecode(response.body);
+      if (jsonResponse['success'] == true) {
+        return (jsonResponse['data'] as List)
+            .map((item) => OrderResponseDto.fromJson(item))
+            .toList();
+      }
+    }
+    throw Exception('Failed to load session orders');
+  }
+
+  static Future<OrderResponseDto> getOrder(int orderId) async {
+    final response = await http
+        .get(Uri.parse('$baseUrl/orders/$orderId'))
+        .timeout(timeoutDuration);
+    if (response.statusCode == 200) {
+      final jsonResponse = jsonDecode(response.body);
+      if (jsonResponse['success'] == true) {
+        return OrderResponseDto.fromJson(jsonResponse['data']);
+      }
+    }
+    throw Exception('Failed to fetch order status');
+  }
+
+  // --- ADMIN & REPORTS ---
+
+  static Future<void> createMenuItem(Map<String, dynamic> data) async {
+    final response = await http
+        .post(
+          Uri.parse('$baseUrl/menuitems'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode(data),
+        )
+        .timeout(timeoutDuration);
+
+    if (response.statusCode != 201 && response.statusCode != 200) {
+      throw Exception('Failed to create menu item');
+    }
+  }
+
+  static Future<void> updateMenuItem(int id, Map<String, dynamic> data) async {
+    final response = await http
+        .put(
+          Uri.parse('$baseUrl/menuitems/$id'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode(data),
+        )
+        .timeout(timeoutDuration);
+
+    if (response.statusCode != 200) {
+      throw Exception('Failed to update menu item');
+    }
+  }
+
+  static Future<String> deleteMenuItem(int id) async {
+    final response = await http
+        .delete(Uri.parse('$baseUrl/menuitems/$id'))
+        .timeout(timeoutDuration);
+
+    if (response.statusCode == 200) {
+      final jsonResponse = jsonDecode(response.body);
+      if (jsonResponse['success'] != true) {
+        throw Exception(jsonResponse['message'] ?? 'Failed to delete menu item');
+      }
+      return jsonResponse['message'] ?? 'Item deleted successfully';
+    }
+    
+    throw Exception('Failed to delete menu item. Status: ${response.statusCode}');
+  }
+
+  static Future<ReportSummary> getReportSummary(
+    DateTime from,
+    DateTime to,
+  ) async {
+    final fromStr = from.toIso8601String().split('T')[0];
+    final toStr = to.toIso8601String().split('T')[0];
+
+    final response = await http
+        .get(Uri.parse('$baseUrl/reports/summary?from=$fromStr&to=$toStr'))
+        .timeout(timeoutDuration);
+
+    if (response.statusCode == 200) {
+      final jsonResponse = jsonDecode(response.body);
+      return ReportSummary.fromJson(jsonResponse['data']);
+    }
+    throw Exception('Failed to load report summary');
+  }
+
+  static Future<List<Map<String, dynamic>>> getCategories() async {
+    final response = await http
+        .get(Uri.parse('$baseUrl/categories'))
+        .timeout(timeoutDuration);
+    if (response.statusCode == 200) {
+      final jsonResponse = jsonDecode(response.body);
+      return (jsonResponse['data'] as List)
+          .map((e) => e as Map<String, dynamic>)
+          .toList();
+    }
+    return [];
+  }
+
+  static Future<List<Map<String, dynamic>>> getIngredients() async {
+    final response = await http
+        .get(Uri.parse('$baseUrl/ingredients'))
+        .timeout(timeoutDuration);
+    if (response.statusCode == 200) {
+      final jsonResponse = jsonDecode(response.body);
+      return (jsonResponse['data'] as List)
+          .map((e) => e as Map<String, dynamic>)
+          .toList();
+    }
+    return [];
+  }
+}

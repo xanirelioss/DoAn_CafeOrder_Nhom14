@@ -1,0 +1,25 @@
+# ---- Flutter (cafe_order_app/.gitignore lo phần chi tiết) ----
+cafe_order_app/build/
+cafe_order_app/.dart_tool/
+cafe_order_app/.flutter-plugins-dependencies
+cafe_order_app/android/local.properties
+cafe_order_app/android/.gradle/
+cafe_order_app/android/app/.cxx/
+
+# ---- ASP.NET Core ----
+backend/**/bin/
+backend/**/obj/
+**/.vs/
+*.user
+
+# ---- IDE / hệ điều hành ----
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+~$*
+
+# ---- Báo cáo: file tạm ----
+bao_cao/_preview.pdf
+__pycache__/

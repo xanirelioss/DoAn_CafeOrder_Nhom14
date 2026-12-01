@@ -1,0 +1,114 @@
+# Cafe Order — Ứng dụng hỗ trợ nhà hàng, quán cà phê quản lý order, tính tiền và phục vụ
+
+Đồ án học phần **Lập trình di động** — Nhóm 14
+GVHD: **TS. Trần Xuân Thanh Phúc**
+
+| Thành viên | MSSV |
+|---|---|
+| Cù Văn Vĩ An | 2001230005 |
+| Nguyễn Hữu Thiện | 2001230925 |
+| Nguyễn Đức Tài | 2001230770 |
+
+Ứng dụng chạy trên máy tính bảng Android đặt tại quán. Mỗi máy được gán một **vai trò**:
+
+- **Customer Tablet** (đặt ở bàn): khách xem thực đơn, chọn món, thanh toán bằng QR (mô phỏng), theo dõi món đã làm xong chưa.
+- **Kitchen Display** (đặt ở bếp): thấy danh sách món cần làm theo thứ tự, bấm "xong" từng món.
+- **Admin Dashboard** (chủ quán): xem doanh thu, thêm/sửa/xoá món, xem kho nguyên liệu.
+
+## Công nghệ
+
+```
+┌──────────────────────── Máy tính bảng Android ────────────────────────┐
+│ Flutter (Dart) + Provider                                             │
+│   ├─ shared_preferences : nhớ vai trò + mã bàn của máy                │
+│   └─ sqflite (SQLite)   : cache thực đơn, giỏ hàng, lịch sử thanh toán │
+└───────────────┬───────────────────────────────────────────────────────┘
+                │ HTTP + JSON (package http), hỏi lại mỗi 5 giây
+┌───────────────▼──────────────┐      ┌──────────────────────────────┐
+│ ASP.NET Core 8 Web API       │─────▶│ SQL Server (LocalDB) CafeDB  │
+│ Controllers + EF Core        │ EF   │ 15 bảng, view, stored proc   │
+└──────────────────────────────┘      └──────────────────────────────┘
+```
+
+## Cấu trúc thư mục
+
+```
+.
+├── cafe_order_app/          App Flutter (mở thư mục này bằng Android Studio)
+│   ├── lib/
+│   │   ├── main.dart        Khởi tạo Provider, chọn màn hình theo vai trò
+│   │   ├── data/            SQLite: DatabaseHelper + các Repository
+│   │   ├── models/          MenuItem, Order, Report (fromJson / toMap)
+│   │   ├── providers/       DeviceProvider, CartProvider, MenuProvider
+│   │   ├── services/        ApiService (REST), EmailService, PdfService
+│   │   ├── screens/         setup / order / kitchen / admin
+│   │   ├── widgets/         PaymentPopup
+│   │   └── utils/money.dart Định dạng tiền Việt (45.000 đ)
+│   └── docs/sqlite_schema.sql   Dán vào https://sqliteonline.com để thử
+├── backend/
+│   ├── DoAnFlutterAPI.sln   Mở bằng Visual Studio
+│   ├── DoAnFlutterAPI/      Mã nguồn Web API
+│   └── CafeDB_LocalDB.sql   Script tạo CSDL + dữ liệu mẫu
+├── bao_cao/                 Báo cáo (.docx/.pdf), slide (.pptx/.pdf), hình minh hoạ
+└── docs/LO_TRINH_6_GIO.md   Lộ trình 6 giờ tìm hiểu toàn bộ đề tài
+```
+
+## Chạy demo (Windows + Android Studio)
+
+**Cần cài:** Visual Studio 2022 (workload *ASP.NET and web development*, có kèm SQL Server LocalDB), .NET 8 SDK, Flutter SDK, Android Studio (plugin Flutter + Dart, một máy ảo Android).
+
+1. **Tạo CSDL** (chỉ làm một lần)
+   ```
+   sqlcmd -S "(localdb)\MSSQLLocalDB" -f 65001 -i backend\CafeDB_LocalDB.sql
+   ```
+   Hoặc mở file bằng SSMS / Visual Studio (*SQL Server Object Explorer*) rồi Execute.
+   `-f 65001` để sqlcmd đọc file theo UTF-8, nếu thiếu thì tiếng Việt bị lỗi font.
+
+2. **Chạy API**
+   Mở `backend\DoAnFlutterAPI.sln` → chọn profile **http** → bấm ▶.
+   Hoặc dùng lệnh: `cd backend\DoAnFlutterAPI` rồi `dotnet run --launch-profile http`.
+   Kiểm tra: mở http://localhost:5049/swagger, gọi thử `GET /api/MenuItems`.
+
+3. **Chạy app**
+   Android Studio → *Open* → chọn thư mục `cafe_order_app` → đợi *Pub get* chạy xong → chọn máy ảo → bấm ▶ Run.
+   Máy ảo gọi API qua `http://10.0.2.2:5049/api`. Trong máy ảo, `10.0.2.2` chính là máy tính đang chạy API.
+
+**Chạy trên điện thoại thật:** điện thoại và máy tính phải dùng chung Wi-Fi. Chạy:
+```
+flutter run --dart-define=API_URL=http://<IP-máy-tính>:5049/api
+```
+API phải lắng nghe trên địa chỉ LAN, ví dụ thêm `--urls http://0.0.0.0:5049`, và tường lửa Windows phải mở cổng 5049.
+
+### Đổi vai trò máy
+
+Bấm nút thoát trên màn hình → nhập mật khẩu **123456**. Hoặc xoá dữ liệu app: *Settings → Apps → Cafe Order → Storage → Clear storage*.
+
+### Gửi hoá đơn qua email (không bắt buộc)
+
+Mặc định app **không** gửi email, vì trong mã nguồn không ghi sẵn tài khoản nào. Muốn bật:
+
+1. Dùng một tài khoản Gmail đã bật xác minh 2 bước. Vào https://myaccount.google.com/apppasswords tạo **mật khẩu ứng dụng** (16 ký tự).
+2. Chạy app kèm hai tham số:
+   ```
+   flutter run --dart-define=SMTP_EMAIL=tenban@gmail.com --dart-define=SMTP_APP_PASSWORD="abcd efgh ijkl mnop"
+   ```
+   Nếu chạy bằng nút ▶ của Android Studio: *Run → Edit Configurations… → Additional run args* → dán hai tham số `--dart-define` ở trên.
+3. Khi thanh toán, nhập email khách vào ô "Email nhận hóa đơn" → hoá đơn HTML được gửi qua SMTP của Gmail.
+
+Không truyền hai tham số thì app chỉ ghi log "Chưa cấu hình SMTP…" và bỏ qua bước email. Đơn hàng, bếp và lịch sử vẫn chạy bình thường. Giải thích chi tiết ở mục 5.6 của [lộ trình](docs/LO_TRINH_6_GIO.md).
+
+## SQLite theo giáo trình
+
+| File | Nội dung |
+|---|---|
+| `lib/data/database_helper.dart` | Singleton, `openDatabase(version:, onCreate:, onUpgrade:)`, `PRAGMA foreign_keys = ON` |
+| `lib/data/menu_cache_repository.dart` | Lưu thực đơn (transaction + batch). Mất mạng vẫn hiện thực đơn |
+| `lib/data/cart_repository.dart` | Giỏ hàng: tắt app, mở lại vẫn còn |
+| `lib/data/local_order_repository.dart` | Lịch sử thanh toán: transaction, `LEFT JOIN`, `GROUP BY`, `SUM`, `ON DELETE CASCADE` |
+| `lib/screens/order/local_history_screen.dart` | Màn hình đọc lịch sử từ SQLite (nút 🧾 trên thanh tiêu đề) |
+| `docs/sqlite_schema.sql` | Dán vào https://sqliteonline.com để xem bảng và chạy thử truy vấn |
+
+## Tài liệu
+
+- **[docs/LO_TRINH_6_GIO.md](docs/LO_TRINH_6_GIO.md)**: lộ trình 6 giờ đi qua toàn bộ đề tài, từ CSDL, API, Flutter đến SQLite, kèm các lỗi đã gặp và câu hỏi vấn đáp.
+- `bao_cao/`: báo cáo và slide. Hai file `build_report.py` / `build_slides.py` sinh lại báo cáo và slide từ file mẫu.
