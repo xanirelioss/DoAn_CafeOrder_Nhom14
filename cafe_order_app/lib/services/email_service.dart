@@ -28,7 +28,7 @@ class EmailService {
         .join('');
 
     final message = Message()
-      ..from = Address(_senderEmail, 'Cafe Management System')
+      ..from = Address(_senderEmail, 'Cafe Order')
       ..recipients.add(recipientEmail)
       ..subject = 'Hóa đơn thanh toán - Đơn hàng #${order.orderId}'
       ..html =
@@ -60,7 +60,8 @@ class EmailService {
     try {
       await send(message, smtpServer);
     } catch (e) {
-      print('Email sending failed: $e');
+      // ignore: avoid_print
+      print('Gửi email thất bại: $e');
       rethrow;
     }
   }

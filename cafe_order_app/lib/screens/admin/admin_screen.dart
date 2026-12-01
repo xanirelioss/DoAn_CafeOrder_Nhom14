@@ -1,14 +1,15 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
 import '../../services/api_service.dart';
 import '../../models/menu_item.dart';
 import '../../models/report.dart';
 import '../../providers/menu_provider.dart';
-import 'package:provider/provider.dart';
+import '../../theme/app_theme.dart';
+import '../../utils/money.dart';
 import '../../widgets/doi_vai_tro_button.dart';
 
+/// Màn hình chủ quán: doanh thu, quản lý thực đơn, kho nguyên liệu.
 class AdminScreen extends StatelessWidget {
   const AdminScreen({super.key});
 
@@ -17,38 +18,55 @@ class AdminScreen extends StatelessWidget {
     return DefaultTabController(
       length: 3,
       child: Scaffold(
-        backgroundColor: const Color(0xFFF9F6F0),
-        appBar: AppBar(
-          title: Text(
-            'Admin Portal',
-            style: GoogleFonts.playfairDisplay(
-              fontWeight: FontWeight.bold,
-              color: Colors.brown[900],
-            ),
-          ),
-          backgroundColor: Colors.white,
-          elevation: 0,
-          actions: const [DoiVaiTroButton()],
-          bottom: TabBar(
-            labelColor: Colors.brown[800],
-            unselectedLabelColor: Colors.grey,
-            indicatorColor: Colors.brown[800],
-            tabs: const [
-              Tab(icon: Icon(Icons.bar_chart), text: 'Revenue'),
-              Tab(icon: Icon(Icons.restaurant_menu), text: 'Menu CRUD'),
-              Tab(icon: Icon(Icons.inventory), text: 'Inventory'),
+        body: SafeArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 20, 20, 8),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('QUẢN LÝ', style: AppText.eyebrow()),
+                          const SizedBox(height: 6),
+                          Text('Cửa hàng', style: AppText.display(30)),
+                        ],
+                      ),
+                    ),
+                    const DoiVaiTroButton(),
+                  ],
+                ),
+              ),
+              const TabBar(
+                isScrollable: true,
+                tabAlignment: TabAlignment.start,
+                padding: EdgeInsets.symmetric(horizontal: 12),
+                labelPadding: EdgeInsets.symmetric(horizontal: 12),
+                tabs: [
+                  Tab(text: 'Doanh thu'),
+                  Tab(text: 'Thực đơn'),
+                  Tab(text: 'Kho nguyên liệu'),
+                ],
+              ),
+              const Expanded(
+                child: TabBarView(
+                  children: [RevenueTab(), MenuManagementTab(), InventoryTab()],
+                ),
+              ),
             ],
           ),
-        ),
-        body: const TabBarView(
-          children: [RevenueTab(), MenuManagementTab(), InventoryTab()],
         ),
       ),
     );
   }
 }
 
-// --- TAB 1: REVENUE & REPORTS ---
+/* ================================================================ DOANH THU */
+
 class RevenueTab extends StatefulWidget {
   const RevenueTab({super.key});
 
@@ -57,6 +75,8 @@ class RevenueTab extends StatefulWidget {
 }
 
 class _RevenueTabState extends State<RevenueTab> {
+  static final _ngay = DateFormat('dd/MM/yyyy');
+
   DateTimeRange _dateRange = DateTimeRange(
     start: DateTime.now().subtract(const Duration(days: 30)),
     end: DateTime.now(),
@@ -73,50 +93,30 @@ class _RevenueTabState extends State<RevenueTab> {
   Future<void> _fetchReport() async {
     setState(() => _isLoading = true);
     try {
-      final summary = await ApiService.getReportSummary(
-        _dateRange.start,
-        _dateRange.end,
-      );
+      final summary = await ApiService.getReportSummary(_dateRange.start, _dateRange.end);
+      if (!mounted) return;
       setState(() {
         _summary = summary;
         _isLoading = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() => _isLoading = false);
-      if (mounted) {
-        String errorMsg = e.toString().replaceAll('Exception: ', '');
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                const Icon(Icons.error_outline, color: Colors.white),
-                const SizedBox(width: 12),
-                Expanded(child: Text(errorMsg)),
-              ],
-            ),
-            backgroundColor: Colors.red[700],
-            duration: const Duration(seconds: 5),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      }
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e.toString().replaceAll('Exception: ', '')),
+        backgroundColor: AppColors.rust,
+      ));
     }
   }
 
   Future<void> _selectDateRange() async {
-    final DateTimeRange? picked = await showDateRangePicker(
+    final picked = await showDateRangePicker(
       context: context,
       firstDate: DateTime(2020),
       lastDate: DateTime.now(),
       initialDateRange: _dateRange,
-      builder: (context, child) {
-        return Theme(
-          data: ThemeData.light().copyWith(
-            colorScheme: ColorScheme.light(primary: Colors.brown[800]!),
-          ),
-          child: child!,
-        );
-      },
+      helpText: 'Chọn khoảng thời gian',
+      saveText: 'Áp dụng',
     );
     if (picked != null) {
       setState(() => _dateRange = picked);
@@ -126,154 +126,99 @@ class _RevenueTabState extends State<RevenueTab> {
 
   @override
   Widget build(BuildContext context) {
-    if (_isLoading)
-      return const Center(
-        child: CircularProgressIndicator(color: Colors.brown),
-      );
+    if (_isLoading) return const Center(child: CircularProgressIndicator());
+    final s = _summary;
 
     return RefreshIndicator(
+      color: AppColors.brass,
       onRefresh: _fetchReport,
-      child: SingleChildScrollView(
+      child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(24),
-        child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Column(
+              Expanded(
+                child: Text(
+                  '${_ngay.format(_dateRange.start)}  –  ${_ngay.format(_dateRange.end)}',
+                  style: AppText.body(14, color: AppColors.roast),
+                ),
+              ),
+              OutlinedButton.icon(
+                onPressed: _selectDateRange,
+                icon: const Icon(Icons.calendar_today_outlined, size: 16),
+                label: const Text('Đổi ngày'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 20),
+
+          // Con số chính
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 26, 24, 26),
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'Business Overview',
-                    style: GoogleFonts.poppins(
-                      fontSize: 15,
-                      fontWeight: FontWeight.bold,
-                    ),
+                  Text('DOANH THU', style: AppText.eyebrow()),
+                  const SizedBox(height: 12),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(formatVnd(s?.totalRevenue ?? 0), style: AppText.display(40)),
                   ),
-                  Text(
-                    '${DateFormat('dd/MM/yyyy').format(_dateRange.start)} - ${DateFormat('dd/MM/yyyy').format(_dateRange.end)}',
-                    style: TextStyle(color: Colors.grey[600]),
-                  ),
+                  const SizedBox(height: 6),
+                  Text('từ ${s?.totalOrders ?? 0} đơn đã hoàn tất',
+                      style: AppText.body(13.5, color: AppColors.muted)),
                 ],
               ),
-              ElevatedButton.icon(
-                onPressed: _selectDateRange,
-                icon: const Icon(Icons.date_range),
-                label: const Text('Change Date'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.brown[800],
-                  foregroundColor: Colors.white,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 24),
-
-          // Summary Grid
-          GridView.count(
-            crossAxisCount: 2,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: 16,
-            crossAxisSpacing: 16,
-            childAspectRatio: 1.1,
-            children: [
-              _buildStatCard(
-                'Total Revenue',
-                '${NumberFormat('#,###').format(_summary?.totalRevenue ?? 0)} VNĐ',
-                Icons.attach_money,
-                Colors.green,
-              ),
-              _buildStatCard(
-                'Orders',
-                '${_summary?.totalOrders ?? 0}',
-                Icons.shopping_bag,
-                Colors.blue,
-              ),
-              _buildStatCard(
-                'Ingredients',
-                '${_summary?.totalIngredients ?? 0}',
-                Icons.inventory_2,
-                Colors.orange,
-              ),
-              _buildStatCard(
-                'Low Stock',
-                '${_summary?.lowStockCount ?? 0}',
-                Icons.warning_amber_rounded,
-                Colors.red,
-              ),
-            ],
-          ),
-          const SizedBox(height: 24),
-
-          // Instruction Card
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
             ),
-            child: Row(
-              children: [
-                const Icon(Icons.info_outline, color: Colors.brown),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Text(
-                    'Revenue is calculated based on completed orders within the selected period.',
-                    style: GoogleFonts.poppins(
-                      fontSize: 13,
-                      color: Colors.grey[600],
-                    ),
-                  ),
-                ),
-              ],
+          ),
+          const SizedBox(height: 16),
+
+          // Ba chỉ số phụ, ngăn bằng đường kẻ mảnh
+          Card(
+            child: IntrinsicHeight(
+              child: Row(
+                children: [
+                  _chiSo('Đơn hoàn tất', '${s?.totalOrders ?? 0}'),
+                  const VerticalDivider(width: 1),
+                  _chiSo('Nguyên liệu', '${s?.totalIngredients ?? 0}'),
+                  const VerticalDivider(width: 1),
+                  _chiSo('Sắp hết', '${s?.lowStockCount ?? 0}',
+                      mau: (s?.lowStockCount ?? 0) > 0 ? AppColors.rust : AppColors.espresso),
+                ],
+              ),
             ),
-          ).animate().fadeIn(delay: 500.ms),
+          ),
+          const SizedBox(height: 20),
+          Text(
+            'Doanh thu chỉ tính các đơn mà quầy pha chế đã hoàn tất toàn bộ món.',
+            style: AppText.body(12.5, color: AppColors.muted, height: 1.5),
+          ),
         ],
       ),
-    ));
+    );
   }
 
-  Widget _buildStatCard(
-    String title,
-    String value,
-    IconData icon,
-    Color color,
-  ) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(color: Colors.black.withOpacity(0.02), blurRadius: 10),
-        ],
+  Widget _chiSo(String nhan, String giaTri, {Color mau = AppColors.espresso}) {
+    return Expanded(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 12),
+        child: Column(
+          children: [
+            Text(giaTri, style: AppText.display(26, color: mau)),
+            const SizedBox(height: 4),
+            Text(nhan, textAlign: TextAlign.center, style: AppText.body(12.5, color: AppColors.muted)),
+          ],
+        ),
       ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(icon, color: color, size: 28),
-          const SizedBox(height: 8),
-          Text(title, style: TextStyle(color: Colors.grey[600], fontSize: 12)),
-          FittedBox(
-            child: Text(
-              value,
-              style: GoogleFonts.poppins(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-                color: Colors.black87,
-              ),
-            ),
-          ),
-        ],
-      ),
-    ).animate().scale(delay: 100.ms);
+    );
   }
 }
 
-// --- TAB 2: MENU CRUD ---
+/* ================================================================ THỰC ĐƠN */
+
 class MenuManagementTab extends StatefulWidget {
   const MenuManagementTab({super.key});
 
@@ -282,79 +227,112 @@ class MenuManagementTab extends StatefulWidget {
 }
 
 class _MenuManagementTabState extends State<MenuManagementTab> {
+  List<Map<String, dynamic>> _danhMuc = [];
+
+  @override
+  void initState() {
+    super.initState();
+    ApiService.getCategories().then((ds) {
+      if (mounted) setState(() => _danhMuc = ds);
+    }).catchError((_) {});
+  }
+
   void _showItemForm([MenuItem? item]) {
     final menuProvider = Provider.of<MenuProvider>(context, listen: false);
     final nameController = TextEditingController(text: item?.name ?? '');
     final descController = TextEditingController(text: item?.description ?? '');
     final priceController = TextEditingController(
-      text: item?.price.toString() ?? '',
+      text: item == null ? '' : item.price.toStringAsFixed(0),
     );
     final imgController = TextEditingController(text: item?.imageUrl ?? '');
-    int categoryId = item?.categoryId ?? 1;
+    int categoryId = item?.categoryId ?? (_danhMuc.isNotEmpty ? _danhMuc.first['categoryId'] as int : 1);
     bool isAvailable = item?.isAvailable ?? true;
 
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
       builder: (context) => StatefulBuilder(
         builder: (context, setModalState) => Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.of(context).viewInsets.bottom,
-            left: 24,
-            right: 24,
-            top: 24,
-          ),
+          padding: EdgeInsets.fromLTRB(28, 0, 28, MediaQuery.of(context).viewInsets.bottom + 28),
           child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  item == null ? 'Add New Item' : 'Edit Item',
-                  style: GoogleFonts.poppins(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 20),
+                Text(item == null ? 'MÓN MỚI' : 'CHỈNH SỬA', style: AppText.eyebrow()),
+                const SizedBox(height: 6),
+                Text(item == null ? 'Thêm món' : item.name, style: AppText.display(26)),
+                const SizedBox(height: 24),
                 TextField(
                   controller: nameController,
-                  decoration: const InputDecoration(labelText: 'Name'),
+                  decoration: const InputDecoration(labelText: 'Tên món'),
                 ),
+                const SizedBox(height: 12),
                 TextField(
                   controller: descController,
-                  decoration: const InputDecoration(labelText: 'Description'),
+                  maxLines: 2,
+                  decoration: const InputDecoration(labelText: 'Mô tả'),
                 ),
-                TextField(
-                  controller: priceController,
-                  decoration: const InputDecoration(labelText: 'Price'),
-                  keyboardType: TextInputType.number,
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: priceController,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: 'Giá bán', suffixText: 'đ'),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: DropdownButtonFormField<int>(
+                        initialValue: _danhMuc.any((d) => d['categoryId'] == categoryId) ? categoryId : null,
+                        isExpanded: true,
+                        dropdownColor: AppColors.paper,
+                        decoration: const InputDecoration(labelText: 'Danh mục'),
+                        items: _danhMuc
+                            .map((d) => DropdownMenuItem<int>(
+                                  value: d['categoryId'] as int,
+                                  child: Text('${d['name']}', overflow: TextOverflow.ellipsis),
+                                ))
+                            .toList(),
+                        onChanged: (v) => setModalState(() => categoryId = v ?? categoryId),
+                      ),
+                    ),
+                  ],
                 ),
+                const SizedBox(height: 12),
                 TextField(
                   controller: imgController,
-                  decoration: const InputDecoration(labelText: 'Image URL'),
+                  decoration: const InputDecoration(labelText: 'Đường dẫn ảnh (không bắt buộc)'),
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 8),
                 SwitchListTile(
-                  title: const Text('Is Available'),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text('Đang bán', style: AppText.body(15)),
+                  subtitle: Text('Tắt để tạm ẩn món khỏi thực đơn',
+                      style: AppText.body(12.5, color: AppColors.muted)),
                   value: isAvailable,
                   onChanged: (v) => setModalState(() => isAvailable = v),
-                  activeColor: Colors.brown,
                 ),
-                const SizedBox(height: 24),
+                const SizedBox(height: 20),
                 ElevatedButton(
                   onPressed: () async {
+                    if (nameController.text.trim().isEmpty) {
+                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                        content: Text('Vui lòng nhập tên món'),
+                        backgroundColor: AppColors.rust,
+                      ));
+                      return;
+                    }
                     final data = {
-                      'name': nameController.text,
-                      'description': descController.text,
-                      'price': double.tryParse(priceController.text) ?? 0,
-                      'imageUrl': imgController.text,
+                      'name': nameController.text.trim(),
+                      'description': descController.text.trim(),
+                      'price': double.tryParse(priceController.text.replaceAll('.', '')) ?? 0,
+                      'imageUrl': imgController.text.trim(),
                       'categoryId': categoryId,
                       'isAvailable': isAvailable,
-                      'stockQty': 100, // Default
+                      'stockQty': 100,
                       'sortOrder': 0,
                     };
 
@@ -369,20 +347,15 @@ class _MenuManagementTabState extends State<MenuManagementTab> {
                       if (context.mounted) Navigator.pop(context);
                     } catch (e) {
                       if (context.mounted) {
-                        ScaffoldMessenger.of(
-                          context,
-                        ).showSnackBar(SnackBar(content: Text('Error: $e')));
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                          content: Text('Không lưu được: $e'),
+                          backgroundColor: AppColors.rust,
+                        ));
                       }
                     }
                   },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.brown[800],
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                  ),
-                  child: const Text('Save'),
+                  child: Text(item == null ? 'Thêm vào thực đơn' : 'Lưu thay đổi'),
                 ),
-                const SizedBox(height: 24),
               ],
             ),
           ),
@@ -391,123 +364,115 @@ class _MenuManagementTabState extends State<MenuManagementTab> {
     );
   }
 
+  Future<void> _ngungBan(MenuItem item, MenuProvider menuProvider) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Ngừng bán món này?'),
+        content: Text('“${item.name}” sẽ được ẩn khỏi thực đơn. Các hoá đơn cũ vẫn giữ nguyên.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Huỷ')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.rust),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Ngừng bán'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+
+    try {
+      await ApiService.deleteMenuItem(item.menuItemId);
+      menuProvider.removeItemLocally(item.menuItemId);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Đã ngừng bán ${item.name}')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Không thực hiện được: $e'), backgroundColor: AppColors.rust),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Consumer<MenuProvider>(
       builder: (context, menuProvider, _) {
         final items = menuProvider.items;
-        return Scaffold(
-          backgroundColor: Colors.transparent,
-          floatingActionButton: FloatingActionButton(
-            onPressed: () => _showItemForm(),
-            backgroundColor: Colors.brown[800],
-            child: const Icon(Icons.add, color: Colors.white),
-          ),
-          body: RefreshIndicator(
-            onRefresh: () => menuProvider.fetchMenu(),
-            child: menuProvider.isLoading && items.isEmpty
-                ? const Center(child: CircularProgressIndicator())
-                : ListView.builder(
-                    padding: const EdgeInsets.all(16),
-                    itemCount: items.length,
-                    itemBuilder: (context, index) {
-                    final item = items[index];
-                    final bool hasValidImage = item.imageUrl != null &&
-                        item.imageUrl!.isNotEmpty &&
-                        (item.imageUrl!.startsWith('http://') ||
-                            item.imageUrl!.startsWith('https://'));
+        if (menuProvider.isLoading && items.isEmpty) {
+          return const Center(child: CircularProgressIndicator());
+        }
 
-                    return Card(
-                      margin: const EdgeInsets.only(bottom: 12),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
+        return RefreshIndicator(
+          color: AppColors.brass,
+          onRefresh: () => menuProvider.fetchMenu(),
+          child: ListView.separated(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+            itemCount: items.length + 1,
+            separatorBuilder: (_, i) => i == 0 ? const SizedBox(height: 8) : const Divider(),
+            itemBuilder: (context, index) {
+              if (index == 0) {
+                return Row(
+                  children: [
+                    Expanded(
+                      child: Text('${items.length} món đang bán',
+                          style: AppText.body(14, color: AppColors.muted)),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => _showItemForm(),
+                      icon: const Icon(Icons.add, size: 18),
+                      label: const Text('Thêm món'),
+                    ),
+                  ],
+                );
+              }
+              final item = items[index - 1];
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(item.name, style: AppText.body(15, weight: FontWeight.w500)),
+                          const SizedBox(height: 3),
+                          Text(
+                            '${item.categoryName}  ·  ${formatVnd(item.price)}',
+                            style: AppText.body(13, color: AppColors.muted),
+                          ),
+                        ],
                       ),
-                      child: ListTile(
-                        leading: CircleAvatar(
-                          backgroundImage: hasValidImage
-                              ? NetworkImage(item.imageUrl!)
-                              : null,
-                          backgroundColor: Colors.brown[100],
-                          child: !hasValidImage
-                              ? const Icon(Icons.restaurant, color: Colors.brown)
-                              : null,
-                        ),
-                        title: Text(
-                          item.name,
-                          style: const TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                        subtitle: Text(
-                          '${NumberFormat('#,###').format(item.price)} VNĐ',
-                        ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              icon: const Icon(Icons.edit, color: Colors.blue),
-                              onPressed: () => _showItemForm(item),
-                            ),
-                            IconButton(
-                              icon: const Icon(
-                                Icons.delete_outline,
-                                color: Colors.red,
-                              ),
-                              onPressed: () async {
-                                final confirm = await showDialog<bool>(
-                                  context: context,
-                                  builder: (context) => AlertDialog(
-                                    title: const Text('Confirm'),
-                                    content: const Text(
-                                      'Are you sure you want to delete this item?',
-                                    ),
-                                    actions: [
-                                      TextButton(
-                                        onPressed: () =>
-                                            Navigator.pop(context, false),
-                                        child: const Text('Cancel'),
-                                      ),
-                                      TextButton(
-                                        onPressed: () =>
-                                            Navigator.pop(context, true),
-                                        child: const Text(
-                                          'Delete',
-                                          style: TextStyle(color: Colors.red),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                );
-                                if (confirm == true) {
-                                  try {
-                                    final message = await ApiService.deleteMenuItem(item.menuItemId);
-                                    menuProvider.removeItemLocally(item.menuItemId);
-                                    if (context.mounted) {
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        SnackBar(content: Text(message)),
-                                      );
-                                    }
-                                  } catch (e) {
-                                    if (context.mounted) {
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red),
-                                      );
-                                    }
-                                  }
-                                }
-                              },
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
+                    ),
+                    IconButton(
+                      tooltip: 'Sửa',
+                      icon: const Icon(Icons.edit_outlined, size: 20, color: AppColors.roast),
+                      onPressed: () => _showItemForm(item),
+                    ),
+                    IconButton(
+                      tooltip: 'Ngừng bán',
+                      icon: const Icon(Icons.remove_circle_outline, size: 20, color: AppColors.muted),
+                      onPressed: () => _ngungBan(item, menuProvider),
+                    ),
+                  ],
                 ),
-        ));
+              );
+            },
+          ),
+        );
       },
     );
   }
 }
 
-// --- TAB 3: INVENTORY ---
+/* ================================================================ KHO */
+
 class InventoryTab extends StatefulWidget {
   const InventoryTab({super.key});
 
@@ -516,6 +481,8 @@ class InventoryTab extends StatefulWidget {
 }
 
 class _InventoryTabState extends State<InventoryTab> {
+  static final _so = NumberFormat.decimalPattern('vi_VN');
+
   List<Map<String, dynamic>> _ingredients = [];
   bool _isLoading = true;
 
@@ -529,101 +496,73 @@ class _InventoryTabState extends State<InventoryTab> {
     setState(() => _isLoading = true);
     try {
       final data = await ApiService.getIngredients();
+      if (!mounted) return;
       setState(() {
         _ingredients = data;
         _isLoading = false;
       });
     } catch (e) {
-      setState(() => _isLoading = false);
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_isLoading)
-      return const Center(
-        child: CircularProgressIndicator(color: Colors.brown),
-      );
+    if (_isLoading) return const Center(child: CircularProgressIndicator());
+
+    final sapHet = _ingredients.where((i) {
+      final cur = (i['currentStock'] ?? 0) as num;
+      final min = (i['minStock'] ?? 0) as num;
+      return cur <= min;
+    }).length;
 
     return RefreshIndicator(
+      color: AppColors.brass,
       onRefresh: _fetchIngredients,
-      child: SingleChildScrollView(
+      child: ListView.separated(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(8.0),
-              child: Text(
-                'Raw Materials',
-                style: GoogleFonts.poppins(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
+        padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
+        itemCount: _ingredients.length + 1,
+        separatorBuilder: (_, i) => i == 0 ? const SizedBox(height: 8) : const Divider(),
+        itemBuilder: (context, index) {
+          if (index == 0) {
+            return Text(
+              _ingredients.isEmpty
+                  ? 'Chưa có nguyên liệu nào'
+                  : '${_ingredients.length} nguyên liệu  ·  $sapHet sắp hết',
+              style: AppText.body(14, color: AppColors.muted),
+            );
+          }
+          final item = _ingredients[index - 1];
+          final cur = (item['currentStock'] ?? 0) as num;
+          final min = (item['minStock'] ?? 0) as num;
+          final unit = item['unit'] ?? '';
+          final isLow = cur <= min;
+
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('${item['name'] ?? ''}', style: AppText.body(15, weight: FontWeight.w500)),
+                      const SizedBox(height: 3),
+                      Text(
+                        'Còn ${_so.format(cur)} $unit  ·  tối thiểu ${_so.format(min)} $unit',
+                        style: AppText.body(13, color: AppColors.muted),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
+                isLow
+                    ? const NhanTrangThai('Sắp hết', fg: AppColors.rust, bg: AppColors.rustSoft)
+                    : const NhanTrangThai('Đủ dùng', fg: AppColors.sage, bg: AppColors.sageSoft),
+              ],
             ),
-            if (_ingredients.isEmpty)
-              const Center(
-                child: Padding(
-                  padding: EdgeInsets.all(40),
-                  child: Text('No ingredients found.'),
-                ),
-              )
-            else
-              Card(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: DataTable(
-                  columnSpacing: 20,
-                  columns: const [
-                    DataColumn(label: Text('Item')),
-                    DataColumn(label: Text('Stock')),
-                    DataColumn(label: Text('Status')),
-                  ],
-                  rows: _ingredients.map((item) {
-                    final current = (item['currentStock'] ?? 0) as num;
-                    final min = (item['minStock'] ?? 0) as num;
-                    final isLow = current <= min;
-                    return DataRow(
-                      cells: [
-                        DataCell(
-                          Text(
-                            item['name'] ?? 'Unknown',
-                            style: const TextStyle(fontSize: 13),
-                          ),
-                        ),
-                        DataCell(Text('$current ${item['unit']}')),
-                        DataCell(
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: isLow
-                                  ? Colors.red.withOpacity(0.1)
-                                  : Colors.green.withOpacity(0.1),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              isLow ? 'LOW' : 'OK',
-                              style: TextStyle(
-                                color: isLow ? Colors.red : Colors.green,
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    );
-                  }).toList(),
-                ),
-              ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }

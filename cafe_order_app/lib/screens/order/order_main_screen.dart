@@ -1,11 +1,9 @@
-import 'dart:ui';
 import 'dart:async';
 import 'package:flutter/material.dart';
-import '../../utils/money.dart';
 import 'package:provider/provider.dart';
-import 'package:google_fonts/google_fonts.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import 'package:audioplayers/audioplayers.dart';
+import '../../utils/money.dart';
+import '../../theme/app_theme.dart';
 import '../../providers/cart_provider.dart';
 import '../../providers/device_provider.dart';
 import '../../models/menu_item.dart';
@@ -16,6 +14,7 @@ import '../../widgets/doi_vai_tro_button.dart';
 import '../../data/menu_cache_repository.dart';
 import 'local_history_screen.dart';
 
+/// Màn hình máy tính bảng đặt tại bàn: thực đơn, giỏ hàng, thanh toán, theo dõi món.
 class OrderMainScreen extends StatefulWidget {
   const OrderMainScreen({super.key});
 
@@ -24,17 +23,20 @@ class OrderMainScreen extends StatefulWidget {
 }
 
 class _OrderMainScreenState extends State<OrderMainScreen> {
-  int _selectedIndex = 0;
+  static const _tatCa = 'Tất cả';
+
+  int _selectedIndex = 0; // 0 = Tất cả
   List<String> _categories = [];
   List<MenuItem> _menuItems = [];
   bool _isLoading = true;
+  bool _loiKetNoi = false;
   Timer? _menuTimer;
   bool _isConnectingErrorShown = false;
 
-  // Order tracking
+  // Theo dõi đơn vừa thanh toán
   String? _lastOrderId;
   Timer? _orderStatusTimer;
-  final Set<int> _notifiedQueueItems = {}; // Track items already notified as done
+  final Set<int> _notifiedQueueItems = {}; // các món đã báo "xong"
   final AudioPlayer _audioPlayer = AudioPlayer();
 
   @override
@@ -77,6 +79,11 @@ class _OrderMainScreenState extends State<OrderMainScreen> {
     super.dispose();
   }
 
+  /* ------------------------------------------------------------ dữ liệu */
+
+  List<String> _danhMucTheoThuTu(List<MenuItem> items) =>
+      items.map((e) => e.categoryName).where((c) => c.isNotEmpty).toSet().toList();
+
   Future<void> _fetchMenu({bool silent = false}) async {
     if (!silent && mounted) setState(() => _isLoading = true);
     try {
@@ -87,26 +94,23 @@ class _OrderMainScreenState extends State<OrderMainScreen> {
       if (mounted) {
         setState(() {
           _menuItems = items;
-          // Extract unique categories
-          _categories = items.map((e) => e.categoryName).toSet().toList();
-          if (_categories.isEmpty) _categories = ['All'];
+          _categories = _danhMucTheoThuTu(items);
+          if (_selectedIndex > _categories.length) _selectedIndex = 0;
           _isLoading = false;
+          _loiKetNoi = false;
         });
 
         // Tự động cập nhật giá trong giỏ hàng nếu có thay đổi
-        if (mounted) {
-          final cart = Provider.of<CartProvider>(context, listen: false);
-          for (var item in items) {
-            if (cart.items.containsKey(item.menuItemId)) {
-              if (cart.items[item.menuItemId]!.price != item.price) {
-                cart.updatePrice(item.menuItemId, item.price);
-              }
-            }
+        final cart = Provider.of<CartProvider>(context, listen: false);
+        for (final item in items) {
+          final trongGio = cart.items[item.menuItemId];
+          if (trongGio != null && trongGio.price != item.price) {
+            cart.updatePrice(item.menuItemId, item.price);
           }
         }
       }
     } catch (e) {
-      debugPrint('Error fetching menu: $e');
+      debugPrint('Lỗi tải thực đơn: $e');
       // Mất mạng: lấy thực đơn từ SQLite nếu đang chưa có gì để hiển thị
       if (_menuItems.isEmpty) {
         try {
@@ -114,37 +118,25 @@ class _OrderMainScreenState extends State<OrderMainScreen> {
           if (cached.isNotEmpty && mounted) {
             setState(() {
               _menuItems = cached;
-              _categories = cached.map((e) => e.categoryName).toSet().toList();
+              _categories = _danhMucTheoThuTu(cached);
             });
             ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-              content: Text('Không kết nối được server — đang hiển thị thực đơn đã lưu trên máy (SQLite).'),
-              backgroundColor: Colors.orange,
+              content: Text('Đang ngoại tuyến — hiển thị thực đơn đã lưu trên máy.'),
             ));
           }
         } catch (_) {}
       }
       if (mounted) {
         setState(() {
-          if (_categories.isEmpty) _categories = ['Lỗi kết nối'];
           _isLoading = false;
+          _loiKetNoi = _menuItems.isEmpty;
         });
 
-        String errorMsg = e.toString().replaceAll('Exception: ', '');
+        final errorMsg = e.toString().replaceAll('Exception: ', '');
         if (!_isConnectingErrorShown && errorMsg.contains('Mất kết nối')) {
           _isConnectingErrorShown = true;
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Row(
-                children: [
-                  const Icon(Icons.wifi_off, color: Colors.white),
-                  const SizedBox(width: 12),
-                  Expanded(child: Text(errorMsg)),
-                ],
-              ),
-              backgroundColor: Colors.red[700],
-              duration: const Duration(seconds: 5),
-              behavior: SnackBarBehavior.floating,
-            ),
+            SnackBar(content: Text(errorMsg), backgroundColor: AppColors.rust),
           );
         }
       }
@@ -156,9 +148,7 @@ class _OrderMainScreenState extends State<OrderMainScreen> {
     _orderStatusTimer?.cancel();
     _notifiedQueueItems.clear();
 
-    _orderStatusTimer = Timer.periodic(const Duration(seconds: 5), (
-      timer,
-    ) async {
+    _orderStatusTimer = Timer.periodic(const Duration(seconds: 5), (timer) async {
       if (_lastOrderId == null) {
         timer.cancel();
         return;
@@ -168,53 +158,42 @@ class _OrderMainScreenState extends State<OrderMainScreen> {
         final order = await ApiService.getOrder(int.parse(_lastOrderId!));
 
         // 1. Thông báo cho từng món vừa làm xong
-        for (var item in order.items) {
+        for (final item in order.items) {
           if (item.itemStatus == 'done' && !_notifiedQueueItems.contains(item.menuItemId)) {
             _notifiedQueueItems.add(item.menuItemId);
             _showItemDoneNotification(item.name);
           }
         }
 
-        // 2. Kiểm tra xem TẤT CẢ các món đã xong chưa
-        bool isOrderReady =
-            order.items.isNotEmpty &&
-            order.items.every((item) => item.itemStatus == 'done');
-
+        // 2. Tất cả các món đã xong → báo khách ra quầy nhận
+        final isOrderReady =
+            order.items.isNotEmpty && order.items.every((item) => item.itemStatus == 'done');
         if (isOrderReady) {
           timer.cancel();
-          _lastOrderId = null; // Ngừng track
+          _lastOrderId = null;
           _showOrderReadyAlert();
         }
       } catch (e) {
-        debugPrint('Error checking order status: $e');
+        debugPrint('Lỗi kiểm tra trạng thái đơn: $e');
       }
     });
   }
 
   void _showItemDoneNotification(String itemName) {
     if (!mounted) return;
-    
-    // Play a soft sound if possible
-    _audioPlayer.play(AssetSource('sounds/tingting.mp3')).catchError((e) => debugPrint('Audio error: $e'));
+    _audioPlayer
+        .play(AssetSource('sounds/tingting.mp3'))
+        .catchError((e) => debugPrint('Lỗi âm thanh: $e'));
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Row(
           children: [
-            const Icon(Icons.check_circle, color: Colors.white),
+            const Icon(Icons.check, color: AppColors.brassSoft, size: 18),
             const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                'Món "$itemName" đã hoàn thành!',
-                style: GoogleFonts.poppins(fontWeight: FontWeight.w500),
-              ),
-            ),
+            Expanded(child: Text('$itemName đã pha xong')),
           ],
         ),
-        backgroundColor: Colors.green,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        margin: const EdgeInsets.all(16),
         duration: const Duration(seconds: 3),
       ),
     );
@@ -224,65 +203,47 @@ class _OrderMainScreenState extends State<OrderMainScreen> {
     try {
       await _audioPlayer.play(AssetSource('sounds/tingting.mp3'));
     } catch (e) {
-      debugPrint('Audio error: $e');
+      debugPrint('Lỗi âm thanh: $e');
     }
+    if (!mounted) return;
 
-    if (mounted) {
-      showDialog(
-        context: context,
-        builder: (context) => AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(24),
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        icon: Container(
+          width: 56,
+          height: 56,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: AppColors.brass),
           ),
-          title: Row(
-            children: [
-              const Icon(
-                Icons.notifications_active,
-                color: Colors.green,
-                size: 32,
-              ),
-              const SizedBox(width: 12),
-              Text(
-                'Đồ uống đã \nsẵn sàng!',
-                style: GoogleFonts.playfairDisplay(fontWeight: FontWeight.bold),
-              ),
-            ],
-          ),
-          content: Text(
-            'Vui lòng đến quầy pha chế để nhận đồ uống của bạn.\nChúc bạn ngon miệng!',
-            style: GoogleFonts.poppins(fontSize: 16),
-          ),
-          actions: [
-            ElevatedButton(
-              onPressed: () {
-                _audioPlayer.stop();
-                Navigator.pop(context);
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.brown[800],
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              child: const Text('Đã hiểu'),
-            ),
-          ],
+          child: const Icon(Icons.local_cafe_outlined, color: AppColors.brass),
         ),
-      );
-    }
+        title: const Text('Đồ uống đã sẵn sàng', textAlign: TextAlign.center),
+        content: const Text(
+          'Mời quý khách đến quầy pha chế để nhận đồ uống.\nChúc quý khách ngon miệng!',
+          textAlign: TextAlign.center,
+        ),
+        actionsAlignment: MainAxisAlignment.center,
+        actions: [
+          ElevatedButton(
+            onPressed: () {
+              _audioPlayer.stop();
+              Navigator.pop(context);
+            },
+            child: const Text('Đã hiểu'),
+          ),
+        ],
+      ),
+    );
   }
 
-  void _showHistoryBottomSheet() async {
+  void _showHistoryBottomSheet() {
     final device = Provider.of<DeviceProvider>(context, listen: false);
 
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
-      ),
       builder: (context) {
         return DraggableScrollableSheet(
           initialChildSize: 0.6,
@@ -293,57 +254,66 @@ class _OrderMainScreenState extends State<OrderMainScreen> {
             return FutureBuilder<List<OrderResponseDto>>(
               future: ApiService.getTables().then((tables) {
                 final table = tables.firstWhere((t) => t.tableCode == device.tableCode);
-                // We need to fetch the session ID. ApiService.postOrder does this manually.
-                // For simplicity, let's assume we can get it or use a separate endpoint.
-                // In this project, getOrdersBySession(0) might need to be adjusted.
-                // Let's use a workaround to get current table orders.
-                return ApiService.getOrdersBySession(table.tableId); // Assuming tableId can be used for session filter or similar
+                return ApiService.getOrdersBySession(table.tableId);
               }),
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting) {
-                  return const Center(child: CircularProgressIndicator(color: Colors.brown));
+                  return const Center(child: CircularProgressIndicator());
                 }
-                
                 final orders = snapshot.data ?? [];
-                
+
                 return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const SizedBox(height: 12),
-                    Container(
-                      width: 40,
-                      height: 4,
-                      decoration: BoxDecoration(color: Colors.grey[300], borderRadius: BorderRadius.circular(2)),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('BÀN ${device.tableCode}', style: AppText.eyebrow()),
+                          const SizedBox(height: 6),
+                          Text('Đơn đã gọi', style: AppText.display(24)),
+                        ],
+                      ),
                     ),
-                    const SizedBox(height: 20),
-                    Text(
-                      'Lịch sử đơn hàng',
-                      style: GoogleFonts.playfairDisplay(fontSize: 24, fontWeight: FontWeight.bold),
-                    ),
-                    const SizedBox(height: 10),
+                    const Divider(),
                     Expanded(
                       child: orders.isEmpty
-                          ? Center(child: Text('Chưa có đơn hàng nào', style: GoogleFonts.poppins(color: Colors.grey)))
-                          : ListView.builder(
+                          ? Center(
+                              child: Text('Chưa có đơn nào',
+                                  style: AppText.body(14, color: AppColors.muted)))
+                          : ListView.separated(
                               controller: scrollController,
-                              padding: const EdgeInsets.all(16),
+                              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
                               itemCount: orders.length,
+                              separatorBuilder: (_, _) => const Divider(),
                               itemBuilder: (context, index) {
                                 final order = orders[index];
                                 final isDone = order.items.every((i) => i.itemStatus == 'done');
-                                return Container(
-                                  margin: const EdgeInsets.only(bottom: 12),
-                                  decoration: BoxDecoration(
-                                    color: Colors.brown[50],
-                                    borderRadius: BorderRadius.circular(16),
-                                  ),
-                                  child: ListTile(
-                                    leading: CircleAvatar(
-                                      backgroundColor: isDone ? Colors.green : Colors.orange,
-                                      child: Icon(isDone ? Icons.check : Icons.timer, color: Colors.white, size: 20),
-                                    ),
-                                    title: Text('Đơn #${order.orderId}', style: GoogleFonts.poppins(fontWeight: FontWeight.bold)),
-                                    subtitle: Text('${order.items.length} món - ${formatVnd(order.totalAmount)}'),
-                                    trailing: Text(isDone ? 'Đã xong' : 'Đang làm', style: TextStyle(color: isDone ? Colors.green : Colors.orange, fontWeight: FontWeight.bold)),
+                                return Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 14),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text('Đơn #${order.orderId}',
+                                                style: AppText.body(15, weight: FontWeight.w600)),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              '${order.items.length} món  ·  ${formatVnd(order.totalAmount)}',
+                                              style: AppText.body(13, color: AppColors.muted),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      isDone
+                                          ? const NhanTrangThai('Đã xong',
+                                              fg: AppColors.sage, bg: AppColors.sageSoft)
+                                          : const NhanTrangThai('Đang pha',
+                                              fg: AppColors.brass, bg: AppColors.brassSoft),
+                                    ],
                                   ),
                                 );
                               },
@@ -359,354 +329,486 @@ class _OrderMainScreenState extends State<OrderMainScreen> {
     );
   }
 
+  /* ------------------------------------------------------------ giao diện */
+
   @override
   Widget build(BuildContext context) {
-    final cartListenFalse = Provider.of<CartProvider>(context, listen: false);
-    final isDesktop = MediaQuery.of(context).size.width >= 800;
+    final rong = MediaQuery.of(context).size.width >= 800;
+    final device = context.watch<DeviceProvider>();
 
-    String currentCategory = _categories.isNotEmpty
-        ? (_selectedIndex < _categories.length ? _categories[_selectedIndex] : _categories[0])
-        : 'All';
-    
-    final filteredItems = currentCategory == 'All'
-        ? _menuItems
-        : _menuItems
-              .where((item) => item.categoryName == currentCategory)
-              .toList();
+    final danhMuc = [_tatCa, ..._categories];
+    final dangChon = _selectedIndex < danhMuc.length ? danhMuc[_selectedIndex] : _tatCa;
 
-    Widget mainContent = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    final menu = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: EdgeInsets.fromLTRB(
-            isDesktop ? 32 : 16,
-            isDesktop ? 40 : 20,
-            isDesktop ? 32 : 16,
-            isDesktop ? 20 : 10,
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Text(
-                      currentCategory,
-                      style: GoogleFonts.playfairDisplay(
-                        fontSize: isDesktop ? 40 : 28,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.brown[900],
-                        letterSpacing: 1.2,
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    )
-                    .animate(key: ValueKey('title_$_selectedIndex'))
-                    .fadeIn(duration: 400.ms)
-                    .slideY(begin: -0.2, end: 0, curve: Curves.easeOutQuart),
-              ),
-              
-              IconButton(
-                icon: const Icon(Icons.receipt_long_rounded, color: Colors.brown, size: 30),
-                onPressed: () => Navigator.push(context,
-                    MaterialPageRoute(builder: (_) => const LocalHistoryScreen())),
-                tooltip: 'Lịch sử thanh toán trên máy (SQLite)',
-              ),
-              const DoiVaiTroButton(),
-              IconButton(
-                icon: const Icon(Icons.history_rounded, color: Colors.brown, size: 32),
-                onPressed: _showHistoryBottomSheet,
-                tooltip: 'Lịch sử đơn hàng',
-              ).animate().fadeIn(duration: 400.ms).scale(curve: Curves.elasticOut),
-            ],
-          ),
-        ),
-        Expanded(
-          child: RefreshIndicator(
-            onRefresh: () => _fetchMenu(),
-            color: Colors.brown,
-            child: filteredItems.isEmpty
-                ? ListView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    children: [
-                      SizedBox(
-                        height: MediaQuery.of(context).size.height * 0.4,
-                        child: Center(
-                          child: Text(
-                            'Chưa có món nào',
-                            style: GoogleFonts.poppins(color: Colors.grey),
-                          ),
-                        ),
-                      ),
-                    ],
-                  )
-                : GridView.builder(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: EdgeInsets.symmetric(
-                      horizontal: isDesktop ? 32 : 16,
-                      vertical: 16,
-                    ),
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: isDesktop ? 3 : 2,
-                      childAspectRatio: isDesktop ? 0.8 : 0.75,
-                      crossAxisSpacing: isDesktop ? 24 : 16,
-                      mainAxisSpacing: isDesktop ? 24 : 16,
-                    ),
-                    itemCount: filteredItems.length,
-                    itemBuilder: (context, index) {
-                      final item = filteredItems[index];
-                      return _buildMenuCard(
-                        item,
-                        cartListenFalse,
-                        index,
-                        isDesktop,
-                      );
-                    },
-                  ),
-          ),
-        ),
+        _tieuDe(device.tableCode),
+        _thanhDanhMuc(danhMuc),
+        const Divider(),
+        Expanded(child: _danhSachMon(dangChon)),
       ],
     );
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF9F6F0), // Soft cream background
-      body: SafeArea(child: _isLoading
-          ? const Center(child: CircularProgressIndicator(color: Colors.brown))
-          : RefreshIndicator(
-              onRefresh: () => _fetchMenu(),
-              color: Colors.brown,
-              child: Row(
-                children: [
-                  // Left Column: NavigationRail
-                  if (isDesktop)
-                    NavigationRail(
-                          backgroundColor: Colors.white,
-                          elevation: 10,
-                          selectedIndex: _selectedIndex,
-                          onDestinationSelected: (int index) {
-                            setState(() {
-                              _selectedIndex = index;
-                            });
-                          },
-                          labelType: NavigationRailLabelType.all,
-                          selectedLabelTextStyle: GoogleFonts.poppins(
-                            fontWeight: FontWeight.bold,
-                            color: Colors.brown[800],
-                          ),
-                          unselectedLabelTextStyle: GoogleFonts.poppins(
-                            color: Colors.grey,
-                          ),
-                          destinations: _categories
-                              .map(
-                                (cat) => NavigationRailDestination(
-                                  icon: const Icon(Icons.category_outlined),
-                                  selectedIcon: const Icon(
-                                    Icons.category,
-                                    color: Colors.brown,
-                                  ),
-                                  label: Text(cat),
-                                ),
-                              )
-                              .toList(),
-                        )
-                        .animate()
-                        .fadeIn(duration: 500.ms)
-                        .slideX(begin: -0.2, end: 0, curve: Curves.easeOutQuart),
-
-                  if (isDesktop)
-                    const VerticalDivider(
-                      thickness: 1,
-                      width: 1,
-                      color: Colors.black12,
-                    ),
-
-                  // Center Column: Menu Grid
-                  Expanded(child: mainContent),
-
-                  // Right Column: Sidebar (Cart)
-                  if (isDesktop)
-                    Consumer<CartProvider>(
-                      builder: (context, cart, _) =>
-                          _buildCartSidebar(cart, true),
-                    ),
-                ],
-              ),
-            )),
-      bottomNavigationBar: !isDesktop && !_isLoading && _categories.length >= 2
-          ? BottomNavigationBar(
-              currentIndex: _selectedIndex,
-              onTap: (index) {
-                setState(() {
-                  _selectedIndex = index;
-                });
-              },
-              type: BottomNavigationBarType.fixed,
-              selectedItemColor: Colors.brown[800],
-              unselectedItemColor: Colors.grey,
-              items: _categories
-                  .map(
-                    (cat) => BottomNavigationBarItem(
-                      icon: const Icon(Icons.category_outlined),
-                      activeIcon: const Icon(Icons.category),
-                      label: cat,
-                    ),
-                  )
-                  .toList(),
-            )
-          : null,
-      floatingActionButton: !isDesktop && !_isLoading
-          ? Consumer<CartProvider>(
-              builder: (context, cart, _) {
-                if (cart.items.isEmpty) return const SizedBox.shrink();
-                return FloatingActionButton.extended(
-                  onPressed: () {
-                    showModalBottomSheet(
-                      context: context,
-                      isScrollControlled: true,
-                      backgroundColor: Colors.transparent,
-                      builder: (context) => SizedBox(
-                        height: MediaQuery.of(context).size.height * 0.8,
+      body: SafeArea(
+        bottom: false,
+        child: _isLoading
+            ? const Center(child: CircularProgressIndicator())
+            : rong
+                ? Row(
+                    children: [
+                      Expanded(child: menu),
+                      const VerticalDivider(width: 1),
+                      SizedBox(
+                        width: 380,
                         child: Consumer<CartProvider>(
-                          builder: (context, cartInner, _) =>
-                              _buildCartSidebar(cartInner, false),
+                          builder: (context, cart, _) => _gioHang(cart, laSheet: false),
                         ),
                       ),
-                    );
-                  },
-                  backgroundColor: Colors.brown[800],
-                  icon: const Icon(Icons.shopping_cart, color: Colors.white),
-                  label: Text(
-                    '${formatVnd(cart.totalAmount)}',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ).animate().scale(curve: Curves.elasticOut);
-              },
-            )
-          : null,
+                    ],
+                  )
+                : menu,
+      ),
+      bottomNavigationBar: rong || _isLoading ? null : _thanhGioHang(),
     );
   }
 
-  void _showItemDetails(
-    BuildContext context,
-    MenuItem item,
-    CartProvider cart,
-  ) {
+  Widget _tieuDe(String tableCode) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 20, 20, 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('BÀN ${tableCode.isEmpty ? '—' : tableCode}', style: AppText.eyebrow()),
+                const SizedBox(height: 6),
+                Text('Thực đơn', style: AppText.display(32)),
+              ],
+            ),
+          ),
+          NutIcon(
+            icon: Icons.history,
+            tooltip: 'Đơn đã gọi của bàn',
+            onPressed: _showHistoryBottomSheet,
+          ),
+          NutIcon(
+            icon: Icons.receipt_long_outlined,
+            tooltip: 'Lịch sử thanh toán trên máy',
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const LocalHistoryScreen()),
+            ),
+          ),
+          const DoiVaiTroButton(),
+        ],
+      ),
+    );
+  }
+
+  Widget _thanhDanhMuc(List<String> danhMuc) {
+    return SizedBox(
+      height: 46,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        itemCount: danhMuc.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 26),
+        itemBuilder: (context, i) {
+          final chon = i == _selectedIndex;
+          return InkWell(
+            onTap: () => setState(() => _selectedIndex = i),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                Text(
+                  danhMuc[i],
+                  style: AppText.body(
+                    14.5,
+                    color: chon ? AppColors.espresso : AppColors.muted,
+                    weight: chon ? FontWeight.w600 : FontWeight.w400,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  height: 2,
+                  width: chon ? 24 : 0,
+                  color: AppColors.brass,
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _danhSachMon(String dangChon) {
+    if (_loiKetNoi) {
+      return _trangThaiTrong(
+        'Không kết nối được máy chủ',
+        'Kiểm tra API đang chạy rồi thử lại.',
+        nut: OutlinedButton(onPressed: _fetchMenu, child: const Text('Thử lại')),
+      );
+    }
+
+    // Nhóm món theo danh mục để hiển thị như một tờ thực đơn
+    final nhom = <String, List<MenuItem>>{};
+    for (final m in _menuItems) {
+      if (dangChon != _tatCa && m.categoryName != dangChon) continue;
+      nhom.putIfAbsent(m.categoryName, () => []).add(m);
+    }
+    if (nhom.isEmpty) {
+      return _trangThaiTrong('Chưa có món nào', 'Danh mục này hiện đang trống.');
+    }
+
+    return Consumer<CartProvider>(
+      builder: (context, cart, _) => RefreshIndicator(
+        color: AppColors.brass,
+        onRefresh: () => _fetchMenu(),
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
+          children: [
+            for (final entry in nhom.entries) ...[
+              if (dangChon == _tatCa)
+                Padding(
+                  padding: const EdgeInsets.only(top: 24, bottom: 4),
+                  child: Text(entry.key, style: AppText.display(20, color: AppColors.roast)),
+                ),
+              for (int i = 0; i < entry.value.length; i++) ...[
+                _dongMon(entry.value[i], cart),
+                if (i < entry.value.length - 1) const Divider(),
+              ],
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _dongMon(MenuItem item, CartProvider cart) {
+    final soLuong = cart.items[item.menuItemId]?.quantity ?? 0;
+    final moTa = item.description.trim();
+
+    return InkWell(
+      onTap: () => _showItemDetails(item, cart),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 16),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(item.name, style: AppText.body(16, weight: FontWeight.w500)),
+                  if (moTa.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      moTa,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.body(13, color: AppColors.muted, height: 1.4),
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  Text(formatVnd(item.price), style: AppText.price(14.5, color: AppColors.roast)),
+                ],
+              ),
+            ),
+            const SizedBox(width: 16),
+            // Nút thêm nhanh: trống = viền mảnh; đã có trong giỏ = hiện số lượng
+            InkWell(
+              customBorder: const CircleBorder(),
+              onTap: () {
+                cart.addItem(item);
+                ScaffoldMessenger.of(context)
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(SnackBar(
+                    content: Text('Đã thêm ${item.name}'),
+                    duration: const Duration(milliseconds: 1200),
+                  ));
+              },
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: soLuong > 0 ? AppColors.espresso : Colors.transparent,
+                  border: Border.all(color: soLuong > 0 ? AppColors.espresso : AppColors.line),
+                ),
+                alignment: Alignment.center,
+                child: soLuong > 0
+                    ? Text('$soLuong', style: AppText.body(14, color: AppColors.cream, weight: FontWeight.w600))
+                    : const Icon(Icons.add, size: 18, color: AppColors.roast),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _trangThaiTrong(String tieuDe, String moTa, {Widget? nut}) {
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      children: [
+        const SizedBox(height: 120),
+        Text(tieuDe, textAlign: TextAlign.center, style: AppText.display(20)),
+        const SizedBox(height: 8),
+        Text(moTa, textAlign: TextAlign.center, style: AppText.body(14, color: AppColors.muted)),
+        if (nut != null) ...[
+          const SizedBox(height: 20),
+          Center(child: nut),
+        ],
+      ],
+    );
+  }
+
+  /// Thanh giỏ hàng cố định ở đáy màn hình (điện thoại / tablet dọc).
+  Widget _thanhGioHang() {
+    return Consumer<CartProvider>(
+      builder: (context, cart, _) {
+        if (cart.items.isEmpty) return const SizedBox.shrink();
+        final tongMon = cart.items.values.fold<int>(0, (s, e) => s + e.quantity);
+        return Material(
+          color: AppColors.espresso,
+          child: InkWell(
+            onTap: _moGioHang,
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
+                child: Row(
+                  children: [
+                    Text('$tongMon món', style: AppText.body(13.5, color: AppColors.brassSoft)),
+                    Container(
+                      margin: const EdgeInsets.symmetric(horizontal: 12),
+                      width: 1,
+                      height: 14,
+                      color: AppColors.roast,
+                    ),
+                    Text(formatVnd(cart.totalAmount),
+                        style: AppText.price(16, color: AppColors.cream)),
+                    const Spacer(),
+                    Text('Xem giỏ hàng', style: AppText.body(14, color: AppColors.cream, weight: FontWeight.w500)),
+                    const SizedBox(width: 8),
+                    const Icon(Icons.arrow_forward, size: 18, color: AppColors.cream),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  void _moGioHang() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) => SizedBox(
+        height: MediaQuery.of(context).size.height * 0.82,
+        child: Consumer<CartProvider>(
+          builder: (context, cart, _) => _gioHang(cart, laSheet: true),
+        ),
+      ),
+    );
+  }
+
+  Widget _gioHang(CartProvider cart, {required bool laSheet}) {
+    final ds = cart.items.values.toList();
+    return Container(
+      color: AppColors.paper,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(24, laSheet ? 0 : 28, 24, 16),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('ĐƠN CỦA BẠN', style: AppText.eyebrow()),
+                      const SizedBox(height: 6),
+                      Text('Giỏ hàng', style: AppText.display(24)),
+                    ],
+                  ),
+                ),
+                if (ds.isNotEmpty)
+                  TextButton(
+                    onPressed: () {
+                      cart.clearCart();
+                      if (laSheet) Navigator.pop(context);
+                    },
+                    child: Text('Xoá hết', style: AppText.body(13, color: AppColors.muted)),
+                  ),
+              ],
+            ),
+          ),
+          const Divider(),
+          Expanded(
+            child: ds.isEmpty
+                ? Center(
+                    child: Text('Giỏ hàng đang trống',
+                        style: AppText.body(14, color: AppColors.muted)),
+                  )
+                : ListView.separated(
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    itemCount: ds.length,
+                    separatorBuilder: (_, _) => const Divider(),
+                    itemBuilder: (context, i) => _dongGioHang(ds[i], cart),
+                  ),
+          ),
+          _phanThanhToan(cart, laSheet),
+        ],
+      ),
+    );
+  }
+
+  Widget _dongGioHang(CartItem it, CartProvider cart) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 16),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(it.name, style: AppText.body(15, weight: FontWeight.w500)),
+                if (it.note != null && it.note!.isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  Text(it.note!,
+                      style: AppText.body(12.5, color: AppColors.muted).copyWith(fontStyle: FontStyle.italic)),
+                ],
+                const SizedBox(height: 6),
+                Text(formatVnd(it.price * it.quantity), style: AppText.price(13.5, color: AppColors.roast)),
+              ],
+            ),
+          ),
+          _BoDem(
+            soLuong: it.quantity,
+            onGiam: () => cart.updateQuantity(it.menuItemId, it.quantity - 1),
+            onTang: () => cart.updateQuantity(it.menuItemId, it.quantity + 1),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _phanThanhToan(CartProvider cart, bool laSheet) {
+    return Container(
+      padding: EdgeInsets.fromLTRB(24, 20, 24, laSheet ? 28 : 24),
+      decoration: const BoxDecoration(
+        border: Border(top: BorderSide(color: AppColors.line)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Text('Tổng cộng', style: AppText.body(14, color: AppColors.muted)),
+              const Spacer(),
+              Text(formatVnd(cart.totalAmount), style: AppText.display(26)),
+            ],
+          ),
+          const SizedBox(height: 18),
+          ElevatedButton(
+            onPressed: cart.items.isEmpty ? null : () => _thanhToan(cart, laSheet),
+            child: const Text('Thanh toán'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _thanhToan(CartProvider cart, bool laSheet) async {
+    final device = Provider.of<DeviceProvider>(context, listen: false);
+    if (device.tableCode.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Máy này chưa được gán bàn. Hãy đổi vai trò và chọn bàn phục vụ.'),
+        backgroundColor: AppColors.rust,
+      ));
+      return;
+    }
+
+    if (laSheet) Navigator.pop(context); // đóng giỏ hàng trước khi mở thanh toán
+
+    final result = await showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => PaymentPopup(amount: cart.totalAmount, tableCode: device.tableCode),
+    );
+
+    if (result != null && result is OrderResponseDto) {
+      _startTrackingOrder(result.orderId);
+    }
+  }
+
+  void _showItemDetails(MenuItem item, CartProvider cart) {
     int quantity = 1;
     String note = '';
 
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.transparent,
       builder: (context) {
         return StatefulBuilder(
-          builder: (context, setState) {
-            return Container(
-              padding: EdgeInsets.only(
-                bottom: MediaQuery.of(context).viewInsets.bottom,
-              ),
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(24.0),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: Colors.grey[300],
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                    Text(
-                      item.name,
-                      style: GoogleFonts.playfairDisplay(
-                        fontSize: 24,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    Text(
-                      '${formatVnd(item.price)}',
-                      style: GoogleFonts.poppins(
-                        fontSize: 18,
-                        color: Colors.brown[600],
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        IconButton(
-                          onPressed: quantity > 1
-                              ? () => setState(() => quantity--)
-                              : null,
-                          icon: const Icon(Icons.remove_circle_outline),
-                          iconSize: 32,
-                          color: Colors.brown,
-                        ),
-                        const SizedBox(width: 24),
-                        Text(
-                          '$quantity',
-                          style: GoogleFonts.poppins(
-                            fontSize: 24,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(width: 24),
-                        IconButton(
-                          onPressed: () => setState(() => quantity++),
-                          icon: const Icon(Icons.add_circle_outline),
-                          iconSize: 32,
-                          color: Colors.brown,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 24),
-                    TextField(
-                      decoration: InputDecoration(
-                        hintText: 'Ghi chú (tuỳ chọn)',
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          borderSide: BorderSide(
-                            color: Colors.brown[400]!,
-                            width: 2,
-                          ),
-                        ),
-                      ),
-                      onChanged: (val) => note = val,
-                    ),
-                    const SizedBox(height: 24),
-                    ElevatedButton(
-                      onPressed: () {
-                        cart.addItemWithQuantity(item, quantity, note);
-                        Navigator.pop(context);
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.brown[800],
-                        foregroundColor: Colors.white,
-                        minimumSize: const Size.fromHeight(56),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                      ),
-                      child: Text(
-                        'Thêm vào giỏ - ${formatVnd((item.price * quantity))}',
-                        style: GoogleFonts.poppins(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
+          builder: (context, setSheet) {
+            return Padding(
+              padding: EdgeInsets.fromLTRB(28, 0, 28, MediaQuery.of(context).viewInsets.bottom + 28),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(item.categoryName.toUpperCase(), style: AppText.eyebrow()),
+                  const SizedBox(height: 8),
+                  Text(item.name, style: AppText.display(28)),
+                  if (item.description.trim().isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Text(item.description,
+                        style: AppText.body(14, color: AppColors.muted, height: 1.5)),
                   ],
-                ),
+                  const SizedBox(height: 14),
+                  Text(formatVnd(item.price), style: AppText.price(18, color: AppColors.roast)),
+                  const SizedBox(height: 24),
+                  const Divider(),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      Text('Số lượng', style: AppText.body(15)),
+                      const Spacer(),
+                      _BoDem(
+                        soLuong: quantity,
+                        onGiam: quantity > 1 ? () => setSheet(() => quantity--) : null,
+                        onTang: () => setSheet(() => quantity++),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 20),
+                  TextField(
+                    decoration: const InputDecoration(
+                      hintText: 'Ghi chú cho quầy pha chế (ít đá, ít đường…)',
+                    ),
+                    onChanged: (val) => note = val,
+                  ),
+                  const SizedBox(height: 24),
+                  ElevatedButton(
+                    onPressed: () {
+                      cart.addItemWithQuantity(item, quantity, note);
+                      Navigator.pop(context);
+                    },
+                    child: Text('Thêm vào giỏ  ·  ${formatVnd(item.price * quantity)}'),
+                  ),
+                ],
               ),
             );
           },
@@ -714,358 +816,43 @@ class _OrderMainScreenState extends State<OrderMainScreen> {
       },
     );
   }
+}
 
-  Widget _buildMenuCard(
-    MenuItem item,
-    CartProvider cart,
-    int index,
-    bool isDesktop,
-  ) {
-    return GestureDetector(
-      onTap: () => _showItemDetails(context, item, cart),
-      child:
-          Container(
-                key: ValueKey('menu_${item.menuItemId}'),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(24),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.brown.withOpacity(0.08),
-                      blurRadius: 20,
-                      offset: const Offset(0, 10),
-                    ),
-                  ],
-                ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Container(
-                      padding: EdgeInsets.all(isDesktop ? 20 : 12),
-                      decoration: BoxDecoration(
-                        color: Colors.brown[50],
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(
-                        Icons.fastfood_rounded,
-                        size: isDesktop ? 48 : 32,
-                        color: Colors.brown[400],
-                      ),
-                    ),
-                    SizedBox(height: isDesktop ? 20 : 12),
-                    Text(
-                      item.name,
-                      style: GoogleFonts.poppins(
-                        fontWeight: FontWeight.w600,
-                        fontSize: isDesktop ? 18 : 14,
-                        color: Colors.black87,
-                      ),
-                      textAlign: TextAlign.center,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      '${formatVnd(item.price)}',
-                      style: GoogleFonts.poppins(
-                        fontWeight: FontWeight.w500,
-                        fontSize: isDesktop ? 16 : 14,
-                        color: Colors.brown[600],
-                      ),
-                    ),
-                  ],
-                ),
-              )
-              .animate()
-              .fadeIn(
-                duration: 600.ms,
-                delay: (index * 50).ms,
-                curve: Curves.easeOutQuad,
-              )
-              .slideY(
-                begin: 0.1,
-                end: 0,
-                duration: 400.ms,
-                delay: (index * 50).ms,
-                curve: Curves.easeOutQuart,
-              ),
-    );
-  }
+/// Bộ tăng/giảm số lượng: viền mảnh, gọn.
+class _BoDem extends StatelessWidget {
+  const _BoDem({required this.soLuong, required this.onGiam, required this.onTang});
 
-  Widget _buildCartSidebar(CartProvider cart, bool isDesktop) {
+  final int soLuong;
+  final VoidCallback? onGiam;
+  final VoidCallback? onTang;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget nut(IconData icon, VoidCallback? onTap) => InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(8),
+          child: SizedBox(
+            width: 36,
+            height: 36,
+            child: Icon(icon, size: 16, color: onTap == null ? AppColors.line : AppColors.roast),
+          ),
+        );
+
     return Container(
-      width: isDesktop ? 380 : double.infinity,
       decoration: BoxDecoration(
-        color: Colors.white.withOpacity(isDesktop ? 0.8 : 1.0),
-        border: isDesktop
-            ? Border(left: BorderSide(color: Colors.brown.withOpacity(0.1)))
-            : null,
-        borderRadius: isDesktop
-            ? null
-            : const BorderRadius.vertical(top: Radius.circular(32)),
+        border: Border.all(color: AppColors.line),
+        borderRadius: BorderRadius.circular(8),
       ),
-      child: ClipRRect(
-        borderRadius: isDesktop
-            ? BorderRadius.zero
-            : const BorderRadius.vertical(top: Radius.circular(32)),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 15, sigmaY: 15),
-          child: Column(
-            children: [
-              Padding(
-                padding: EdgeInsets.fromLTRB(24, isDesktop ? 40 : 24, 24, 20),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: Row(
-                        children: [
-                          const Icon(
-                            Icons.shopping_bag_outlined,
-                            color: Colors.brown,
-                          ),
-                          const SizedBox(width: 12),
-                          Flexible(
-                            child: Text(
-                              'Current Order',
-                              style: GoogleFonts.playfairDisplay(
-                                fontSize: 24,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.brown[900],
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (!isDesktop)
-                      IconButton(
-                        icon: const Icon(Icons.close),
-                        onPressed: () => Navigator.pop(context),
-                      ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: cart.items.isEmpty
-                    ? Center(
-                        child: Text(
-                          'Your cart is empty',
-                          style: GoogleFonts.poppins(color: Colors.grey),
-                        ).animate().fadeIn().slideY(),
-                      )
-                    : Builder(
-                        builder: (context) {
-                          final cartItemsList = cart.items.values.toList();
-                          return ListView.builder(
-                            padding: const EdgeInsets.symmetric(horizontal: 16),
-                            itemCount: cartItemsList.length,
-                            itemBuilder: (context, index) {
-                              final cartItem = cartItemsList[index];
-                              return _buildCartItem(cartItem, cart, index);
-                            },
-                          );
-                        },
-                      ),
-              ),
-              _buildCheckoutSection(cart, isDesktop),
-            ],
-          ),
-        ),
-      ),
-    ).animate().slideX(
-      begin: 0.2,
-      end: 0,
-      duration: 500.ms,
-      curve: Curves.easeOutQuart,
-    );
-  }
-
-  Widget _buildCartItem(dynamic cartItem, CartProvider cart, int index) {
-    return Container(
-          key: ValueKey('cart_${cartItem.menuItemId}'),
-          margin: const EdgeInsets.only(bottom: 12),
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.03),
-                blurRadius: 10,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          child: ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(
-              cartItem.name,
-              style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
-            ),
-            subtitle: Text(
-              '${formatVnd(cartItem.price)} x ${cartItem.quantity}',
-              style: GoogleFonts.poppins(color: Colors.brown[600]),
-            ),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  icon: Icon(
-                    Icons.remove_circle_outline,
-                    color: Colors.red[300],
-                  ),
-                  onPressed: () => cart.updateQuantity(
-                    cartItem.menuItemId,
-                    cartItem.quantity - 1,
-                  ),
-                ),
-                Text(
-                  '${cartItem.quantity}',
-                  style: GoogleFonts.poppins(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 16,
-                  ),
-                ),
-                IconButton(
-                  icon: Icon(
-                    Icons.add_circle_outline,
-                    color: Colors.green[400],
-                  ),
-                  onPressed: () => cart.updateQuantity(
-                    cartItem.menuItemId,
-                    cartItem.quantity + 1,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        )
-        .animate()
-        .fadeIn(duration: 400.ms, delay: (index * 50).ms)
-        .slideX(begin: 0.1, end: 0, curve: Curves.easeOutQuad);
-  }
-
-  Widget _buildCheckoutSection(CartProvider cart, bool isDesktop) {
-    return Container(
-      padding: EdgeInsets.fromLTRB(24.0, 24.0, 24.0, isDesktop ? 24.0 : 40.0),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.brown.withOpacity(0.05),
-            blurRadius: 20,
-            offset: const Offset(0, -10),
-          ),
-        ],
-        borderRadius: const BorderRadius.only(
-          topLeft: Radius.circular(32),
-          topRight: Radius.circular(32),
-        ),
-      ),
-      child: Column(
+      child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Total:',
-                style: GoogleFonts.poppins(
-                  fontSize: 18,
-                  color: Colors.grey[600],
-                ),
-              ),
-              Text(
-                '${formatVnd(cart.totalAmount)}',
-                style: GoogleFonts.poppins(
-                  fontSize: 28,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.brown[900],
-                ),
-              ),
-            ],
+          nut(Icons.remove, onGiam),
+          SizedBox(
+            width: 28,
+            child: Text('$soLuong',
+                textAlign: TextAlign.center, style: AppText.body(15, weight: FontWeight.w600)),
           ),
-          const SizedBox(height: 24),
-          ElevatedButton(
-                onPressed: cart.items.isEmpty
-                    ? null
-                    : () async {
-                        final device = Provider.of<DeviceProvider>(
-                          context,
-                          listen: false,
-                        );
-
-                        // Validate that tableCode is properly configured
-                        if (device.tableCode.isEmpty) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Vui lòng cấu hình mã bàn trước khi thanh toán. Hãy khởi động lại ứng dụng và chọn bàn phục vụ.'),
-                              backgroundColor: Colors.red,
-                              duration: Duration(seconds: 4),
-                            ),
-                          );
-                          return;
-                        }
-
-                        if (!isDesktop)
-                          Navigator.pop(
-                            context,
-                          ); // Close bottom sheet on mobile
-
-                        final result = await showDialog(
-                          context: context,
-                          barrierDismissible: false,
-                          builder: (context) => PaymentPopup(
-                            amount: cart.totalAmount,
-                            tableCode: device.tableCode,
-                          ),
-                        );
-
-                        if (result != null && result is OrderResponseDto) {
-                          _startTrackingOrder(result.orderId);
-                        }
-                      },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.brown[800],
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  padding: const EdgeInsets.symmetric(vertical: 20),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  minimumSize: const Size.fromHeight(60),
-                ),
-                child: Text(
-                  'Checkout',
-                  style: GoogleFonts.poppins(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 1,
-                  ),
-                ),
-              )
-              .animate(target: cart.items.isNotEmpty ? 1 : 0)
-              .scale(
-                begin: const Offset(0.95, 0.95),
-                end: const Offset(1, 1),
-                curve: Curves.elasticOut,
-              ),
-          if (cart.items.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: TextButton(
-                onPressed: () {
-                  cart.clearCart();
-                  if (!isDesktop) Navigator.pop(context);
-                },
-                child: Text(
-                  'Clear Cart',
-                  style: GoogleFonts.poppins(color: Colors.grey),
-                ),
-              ),
-            ),
+          nut(Icons.add, onTang),
         ],
       ),
     );

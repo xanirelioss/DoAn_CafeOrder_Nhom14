@@ -67,7 +67,7 @@ Học thuộc chuỗi này, cả đề tài xoay quanh nó:
 
 ```
 1. Khách chọn món    → CartProvider (RAM) + bảng cart_items (SQLite)
-2. Bấm Thanh toán    → PaymentPopup hiện QR (mô phỏng) → bấm "Mô phỏng Thanh toán xong"
+2. Bấm Thanh toán    → PaymentPopup hiện QR (mô phỏng) → bấm "Xác nhận đã thanh toán"
 3. App gọi API       → GET /api/tables → (nếu bàn chưa có phiên) POST /api/tablesessions/open
                      → POST /api/orders
 4. Server (1 transaction):  Orders + OrderItems + trừ kho nguyên liệu (StockTransactions)
@@ -306,6 +306,7 @@ data/        database_helper.dart + 3 repository (SQLite) → Giờ 5
 screens/     setup/  order/  kitchen/  admin/
 widgets/     payment_popup.dart, doi_vai_tro_button.dart
 utils/       money.dart            định dạng 45.000 đ
+theme/       app_theme.dart        bảng màu, font, theme dùng chung (giao diện)
 ```
 Nguyên tắc chia lớp: **màn hình (screens) không tự viết HTTP hay SQL**. Màn hình gọi `ApiService` hoặc Repository. Như vậy đổi server hay đổi CSDL thì không phải sửa giao diện.
 
@@ -422,7 +423,7 @@ Bốn bước lặp lại ở mọi hàm: **gửi request → kiểm tra statusC
 
 ```
 QR hiển thị chuỗi 'PAYMENT|B01|93000'   ← mô phỏng, KHÔNG phải QR ngân hàng/ZaloPay thật
-Bấm "Mô phỏng Thanh toán xong" → _handlePaymentSuccess():
+Bấm "Xác nhận đã thanh toán" → _handlePaymentSuccess():
   1. ApiService.postOrder(...)          tìm tableId → mở phiên nếu cần → POST /api/orders
   2. LocalOrderRepository().them(...)   lưu lịch sử vào SQLite (try/catch riêng: lỗi SQLite
                                         KHÔNG được làm hỏng một đơn đã thanh toán thành công)
@@ -436,7 +437,7 @@ Câu hỏi hay gặp: *Tại sao thanh toán là mô phỏng?* Tích hợp ZaloP
 ### 4. Theo dõi món xong: polling
 
 Sau khi thanh toán, `_startTrackingOrder(orderId)` đặt một timer 5 giây gọi `GET /api/orders/{id}`:
-- món nào vừa chuyển `itemStatus == 'done'` → SnackBar xanh "Món … đã hoàn thành!" kèm tiếng ting;
+- món nào vừa chuyển `itemStatus == 'done'` → SnackBar "… đã pha xong" kèm tiếng ting;
 - **tất cả** món đã done → huỷ timer, hiện hộp thoại "Đồ uống đã sẵn sàng!".
 
 **Polling vs WebSocket/SignalR.** Polling là cứ 5 giây **hỏi** server một lần. Cách này đơn giản và dễ hiểu, nhưng tốn request và có độ trễ tối đa 5 giây. Cách tốt hơn là **đẩy** (push) qua WebSocket/SignalR: server báo ngay khi có thay đổi. Đây là hướng phát triển nên nêu trong báo cáo.
@@ -556,7 +557,7 @@ await db.transaction((txn) async {
 });
 ```
 `batch` gom 30 lệnh insert thành **một lần gửi** nên nhanh hơn hẳn. `transaction` bảo đảm không bao giờ còn lại một thực đơn bị **xoá dở mà chưa chèn xong**.
-Trong `_fetchMenu`: thành công thì lưu cache. Thất bại và đang chưa có gì để hiện thì đọc cache và báo SnackBar cam "đang hiển thị thực đơn đã lưu trên máy".
+Trong `_fetchMenu`: thành công thì lưu cache. Thất bại và đang chưa có gì để hiện thì đọc cache và báo "Đang ngoại tuyến — hiển thị thực đơn đã lưu trên máy".
 
 **`local_order_repository.dart`: SQL đầy đủ nhất**
 ```sql
@@ -645,12 +646,12 @@ static bool get daCauHinh => _senderEmail.isNotEmpty && _appPassword.isNotEmpty;
 1. **Setup**: chọn *Customer Tablet*, chọn bàn B01. (Nói: "vai trò lưu bằng SharedPreferences".)
 2. **Gọi món**: chọn 2–3 món, ghi chú "ít đá". Mở giỏ, chỉ tổng tiền.
 3. **Chứng minh SQLite giỏ hàng**: vuốt tắt hẳn app rồi mở lại, giỏ vẫn còn.
-4. **Thanh toán**: QR hiện → "Mô phỏng thanh toán xong" → tiếng ting, giỏ trống.
+4. **Thanh toán**: QR hiện → "Xác nhận đã thanh toán" → tiếng ting, giỏ trống.
 5. **Lịch sử SQLite**: bấm biểu tượng 🧾 → đơn vừa trả + doanh thu hôm nay. Vuốt xoá thử một đơn cũ.
 6. **Bếp**: nút ⎋ → mật khẩu 123456 → chọn *Kitchen Display* → thấy món của B01 → bấm xong.
    (Hoặc dùng Swagger `PUT /api/kitchen/status/{id}` để vẫn giữ máy ảo ở màn bàn và thấy thông báo "Đồ uống đã sẵn sàng!".)
 7. **Admin**: đổi vai trò → *Admin* → Revenue, chọn hôm nay → doanh thu đã tăng.
-8. **Offline**: dừng API trong Visual Studio → đổi lại về vai trò bàn → thực đơn vẫn hiện từ SQLite, có SnackBar cam.
+8. **Offline**: dừng API trong Visual Studio → đổi lại về vai trò bàn → thực đơn vẫn hiện từ SQLite, có thông báo "Đang ngoại tuyến".
 
 ### 3. Câu hỏi vấn đáp thường gặp
 

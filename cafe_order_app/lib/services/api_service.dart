@@ -84,7 +84,7 @@ class ApiService {
               .toList();
         }
       }
-      throw Exception('Failed to load menu items');
+      throw Exception('Không tải được thực đơn');
     } catch (e) {
       _handleError(e);
       rethrow;
@@ -110,7 +110,7 @@ class ApiService {
             .toList();
       }
     }
-    throw Exception('Failed to load tables');
+    throw Exception('Không tải được danh sách bàn');
   }
 
   static Future<OrderResponseDto> postOrder(
@@ -192,10 +192,10 @@ class ApiService {
       if (jsonResponse['success'] == true) {
         return OrderResponseDto.fromJson(jsonResponse['data']);
       } else {
-        throw Exception(jsonResponse['message'] ?? 'Failed to create order');
+        throw Exception(jsonResponse['message'] ?? 'Không tạo được đơn hàng');
       }
     } else {
-      throw Exception('Lỗi Server: ${response.statusCode}');
+      throw Exception('Máy chủ báo lỗi (mã ${response.statusCode})');
     }
   }
 
@@ -211,7 +211,7 @@ class ApiService {
             .toList();
       }
     }
-    throw Exception('Failed to load kitchen queue');
+    throw Exception('Không tải được danh sách món chờ');
   }
 
   static Future<void> updateKitchenStatus(int queueId, String status) async {
@@ -224,7 +224,7 @@ class ApiService {
         .timeout(timeoutDuration);
 
     if (response.statusCode != 200) {
-      throw Exception('Failed to update kitchen status');
+      throw Exception('Không cập nhật được trạng thái món');
     }
   }
 
@@ -242,7 +242,7 @@ class ApiService {
             .toList();
       }
     }
-    throw Exception('Failed to load session orders');
+    throw Exception('Không tải được đơn của bàn');
   }
 
   static Future<OrderResponseDto> getOrder(int orderId) async {
@@ -255,7 +255,7 @@ class ApiService {
         return OrderResponseDto.fromJson(jsonResponse['data']);
       }
     }
-    throw Exception('Failed to fetch order status');
+    throw Exception('Không kiểm tra được trạng thái đơn');
   }
 
   // --- ADMIN & REPORTS ---
@@ -270,7 +270,7 @@ class ApiService {
         .timeout(timeoutDuration);
 
     if (response.statusCode != 201 && response.statusCode != 200) {
-      throw Exception('Failed to create menu item');
+      throw Exception('Không thêm được món');
     }
   }
 
@@ -284,7 +284,7 @@ class ApiService {
         .timeout(timeoutDuration);
 
     if (response.statusCode != 200) {
-      throw Exception('Failed to update menu item');
+      throw Exception('Không cập nhật được món');
     }
   }
 
@@ -296,12 +296,12 @@ class ApiService {
     if (response.statusCode == 200) {
       final jsonResponse = jsonDecode(response.body);
       if (jsonResponse['success'] != true) {
-        throw Exception(jsonResponse['message'] ?? 'Failed to delete menu item');
+        throw Exception(jsonResponse['message'] ?? 'Không ngừng bán được món');
       }
-      return jsonResponse['message'] ?? 'Item deleted successfully';
+      return jsonResponse['message'] ?? 'Đã ngừng bán món';
     }
     
-    throw Exception('Failed to delete menu item. Status: ${response.statusCode}');
+    throw Exception('Không ngừng bán được món (mã lỗi ${response.statusCode})');
   }
 
   static Future<ReportSummary> getReportSummary(
@@ -319,7 +319,7 @@ class ApiService {
       final jsonResponse = jsonDecode(response.body);
       return ReportSummary.fromJson(jsonResponse['data']);
     }
-    throw Exception('Failed to load report summary');
+    throw Exception('Không tải được báo cáo doanh thu');
   }
 
   static Future<List<Map<String, dynamic>>> getCategories() async {

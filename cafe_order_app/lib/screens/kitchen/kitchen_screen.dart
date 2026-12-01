@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../widgets/doi_vai_tro_button.dart';
-import 'package:google_fonts/google_fonts.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import '../../services/api_service.dart';
+import '../../theme/app_theme.dart';
 
+/// Màn hình quầy pha chế (KDS): các đơn chờ làm, món nào xong thì tích.
 class KitchenScreen extends StatefulWidget {
   const KitchenScreen({super.key});
 
@@ -16,16 +16,14 @@ class _KitchenScreenState extends State<KitchenScreen> {
   Timer? _timer;
   List<KitchenQueueDto> _queueItems = [];
   bool _isLoading = true;
+  final Set<int> _dangGui = {}; // queueId đang gửi lệnh "xong"
 
   @override
   void initState() {
     super.initState();
     _fetchQueue();
     // Tự động làm mới mỗi 5 giây
-    _timer = Timer.periodic(
-      const Duration(seconds: 5),
-      (_) => _fetchQueue(silent: true),
-    );
+    _timer = Timer.periodic(const Duration(seconds: 5), (_) => _fetchQueue(silent: true));
   }
 
   @override
@@ -49,302 +47,198 @@ class _KitchenScreenState extends State<KitchenScreen> {
     }
   }
 
-  Future<void> _markItemDone(int queueId) async {
+  Future<void> _markItemDone(KitchenQueueDto item) async {
+    setState(() => _dangGui.add(item.queueId));
     try {
-      await ApiService.updateKitchenStatus(queueId, 'done');
-      _fetchQueue(silent: true);
+      await ApiService.updateKitchenStatus(item.queueId, 'done');
+      await _fetchQueue(silent: true);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Lỗi: $e'), backgroundColor: Colors.red),
+          SnackBar(content: Text('Không cập nhật được: $e'), backgroundColor: AppColors.rust),
         );
       }
+    } finally {
+      if (mounted) setState(() => _dangGui.remove(item.queueId));
     }
-  }
-
-  // --- UI CHI TIẾT ĐƠN HÀNG ---
-  void _showOrderDetail(
-    int orderId,
-    List<KitchenQueueDto> items,
-    String tableCode,
-  ) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              'Đơn hàng #$orderId',
-              style: GoogleFonts.playfairDisplay(fontWeight: FontWeight.bold),
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-              decoration: BoxDecoration(
-                color: Colors.brown[800],
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(
-                'Bàn $tableCode',
-                style: const TextStyle(color: Colors.white, fontSize: 14),
-              ),
-            ),
-          ],
-        ),
-        content: SizedBox(
-          width: 500,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: items.map((item) {
-                bool isDone = item.status == 'done';
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  decoration: BoxDecoration(
-                    color: isDone ? Colors.green[50] : Colors.grey[50],
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: ListTile(
-                    leading: CircleAvatar(
-                      backgroundColor: isDone
-                          ? Colors.green[200]
-                          : Colors.brown[100],
-                      child: Text(
-                        '${item.quantity}x',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: Colors.black87,
-                        ),
-                      ),
-                    ),
-                    title: Text(
-                      item.itemName,
-                      style: GoogleFonts.poppins(
-                        decoration: isDone ? TextDecoration.lineThrough : null,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    subtitle: item.note != null && item.note!.isNotEmpty
-                        ? Text(
-                            item.note!,
-                            style: const TextStyle(
-                              color: Colors.redAccent,
-                              fontStyle: FontStyle.italic,
-                            ),
-                          )
-                        : null,
-                    trailing: isDone
-                        ? const Icon(Icons.check_circle, color: Colors.green)
-                        : IconButton(
-                            icon: const Icon(
-                              Icons.circle_outlined,
-                              color: Colors.brown,
-                            ),
-                            onPressed: () {
-                              _markItemDone(item.queueId);
-                              Navigator.pop(context); // Đóng để reload
-                            },
-                          ),
-                  ),
-                );
-              }).toList(),
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Đóng'),
-          ),
-        ],
-      ),
-    );
   }
 
   @override
   Widget build(BuildContext context) {
-    // Nhóm món theo OrderId
+    // Nhóm món theo đơn, đơn cũ nhất lên trước
     final Map<int, List<KitchenQueueDto>> grouped = {};
-    for (var item in _queueItems) {
+    for (final item in _queueItems) {
       grouped.putIfAbsent(item.orderId, () => []).add(item);
     }
     final orderIds = grouped.keys.toList()..sort();
+    final tongMon = _queueItems.fold<int>(0, (s, e) => s + e.quantity);
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF9F6F0),
-      appBar: AppBar(
-        title: Text(
-          'Nhà Bếp (KDS)',
-          style: GoogleFonts.playfairDisplay(
-            fontWeight: FontWeight.bold,
-            fontSize: 26,
-            color: Colors.brown[900],
-          ),
-        ),
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh, color: Colors.brown),
-            onPressed: () => _fetchQueue(),
-          ),
-          const DoiVaiTroButton(),
-        ],
-      ),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator(color: Colors.brown))
-          : RefreshIndicator(
-              onRefresh: () => _fetchQueue(),
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  int crossCount = constraints.maxWidth > 1000
-                      ? 4
-                      : (constraints.maxWidth > 700 ? 3 : 2);
-                  if (orderIds.isEmpty)
-                    return SingleChildScrollView(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      child: SizedBox(
-                        height: constraints.maxHeight,
-                        child: const Center(
-                          child: Text('Hiện không có đơn nào chờ pha chế.'),
+      body: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 20, 20, 16),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('QUẦY PHA CHẾ', style: AppText.eyebrow()),
+                        const SizedBox(height: 6),
+                        Text('Món đang chờ', style: AppText.display(30)),
+                        const SizedBox(height: 4),
+                        Text(
+                          orderIds.isEmpty ? 'Không có đơn nào' : '${orderIds.length} đơn  ·  $tongMon món',
+                          style: AppText.body(13.5, color: AppColors.muted),
                         ),
-                      ),
-                    );
-
-                  return GridView.builder(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.all(20),
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: crossCount,
-                      childAspectRatio: 0.85,
-                      crossAxisSpacing: 20,
-                      mainAxisSpacing: 20,
+                      ],
                     ),
-                    itemCount: orderIds.length,
-                    itemBuilder: (context, index) {
-                      final id = orderIds[index];
-                      final items = grouped[id]!;
-                      final table = items.first.tableCode;
-                      final allDone = items.every((i) => i.status == 'done');
-
-                      return GestureDetector(
-                            onTap: () => _showOrderDetail(id, items, table),
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color: allDone
-                                    ? Colors.green[50]
-                                    : Colors.white,
-                                borderRadius: BorderRadius.circular(20),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withOpacity(0.04),
-                                    blurRadius: 10,
-                                    offset: const Offset(0, 4),
-                                  ),
-                                ],
-                                border: Border.all(
-                                  color: allDone
-                                      ? Colors.green[200]!
-                                      : Colors.transparent,
-                                ),
-                              ),
-                              padding: const EdgeInsets.all(16),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      Text(
-                                        'Bàn $table',
-                                        style: GoogleFonts.poppins(
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 16,
-                                        ),
-                                      ),
-                                      allDone
-                                          ? const Icon(
-                                              Icons.check_circle,
-                                              color: Colors.green,
-                                            )
-                                          : const Icon(
-                                                  Icons.timer_outlined,
-                                                  color: Colors.orange,
-                                                )
-                                                .animate(
-                                                  onPlay: (c) => c.repeat(),
-                                                )
-                                                .shimmer(),
-                                    ],
-                                  ),
-                                  const Divider(),
-                                  Expanded(
-                                    child: ListView(
-                                      physics:
-                                          const NeverScrollableScrollPhysics(),
-                                      children: [
-                                        ...items
-                                            .take(3)
-                                            .map(
-                                              (it) => Text(
-                                                '${it.quantity}x ${it.itemName}',
-                                                style: TextStyle(
-                                                  fontSize: 13,
-                                                  decoration:
-                                                      it.status == 'done'
-                                                      ? TextDecoration
-                                                            .lineThrough
-                                                      : null,
-                                                ),
-                                                overflow: TextOverflow.ellipsis,
-                                              ),
-                                            ),
-                                        if (items.length > 3)
-                                          const Text(
-                                            '...',
-                                            style: TextStyle(
-                                              color: Colors.grey,
-                                            ),
-                                          ),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(height: 10),
-                                  ElevatedButton(
-                                    onPressed: () =>
-                                        _showOrderDetail(id, items, table),
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: allDone
-                                          ? Colors.green
-                                          : Colors.brown[800],
-                                      foregroundColor: Colors.white,
-                                      minimumSize: const Size.fromHeight(36),
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                    ),
-                                    child: Text(
-                                      allDone ? 'XEM LẠI' : 'CHI TIẾT',
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          )
-                          .animate()
-                          .fadeIn(delay: (index * 50).ms)
-                          .slideY(begin: 0.1);
-                    },
-                  );
-                },
+                  ),
+                  NutIcon(icon: Icons.refresh, tooltip: 'Làm mới', onPressed: () => _fetchQueue()),
+                  const DoiVaiTroButton(),
+                ],
               ),
             ),
+            const Divider(),
+            Expanded(
+              child: _isLoading
+                  ? const Center(child: CircularProgressIndicator())
+                  : RefreshIndicator(
+                      color: AppColors.brass,
+                      onRefresh: () => _fetchQueue(),
+                      child: LayoutBuilder(
+                        builder: (context, c) {
+                          if (orderIds.isEmpty) {
+                            return ListView(
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              children: [
+                                SizedBox(height: c.maxHeight * 0.3),
+                                const Icon(Icons.local_cafe_outlined, size: 32, color: AppColors.line),
+                                const SizedBox(height: 14),
+                                Text('Quầy đang rảnh', textAlign: TextAlign.center, style: AppText.display(20)),
+                                const SizedBox(height: 6),
+                                Text('Đơn mới sẽ tự hiện ở đây.',
+                                    textAlign: TextAlign.center,
+                                    style: AppText.body(14, color: AppColors.muted)),
+                              ],
+                            );
+                          }
+
+                          const khoangCach = 16.0;
+                          final soCot = c.maxWidth > 1000 ? 3 : (c.maxWidth > 640 ? 2 : 1);
+                          final rongThe = (c.maxWidth - 48 - khoangCach * (soCot - 1)) / soCot;
+
+                          return SingleChildScrollView(
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            padding: const EdgeInsets.all(24),
+                            child: Wrap(
+                              spacing: khoangCach,
+                              runSpacing: khoangCach,
+                              children: [
+                                for (final id in orderIds)
+                                  SizedBox(width: rongThe, child: _theDon(id, grouped[id]!)),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _theDon(int orderId, List<KitchenQueueDto> items) {
+    final cuNhat = items.map((e) => e.orderedAt).reduce((a, b) => a.isBefore(b) ? a : b);
+    final phut = DateTime.now().difference(cuNhat).inMinutes.clamp(0, 9999);
+    final lau = phut >= 10;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Bàn ${items.first.tableCode}', style: AppText.display(22)),
+                      const SizedBox(height: 2),
+                      Text('Đơn #$orderId', style: AppText.body(12.5, color: AppColors.muted)),
+                    ],
+                  ),
+                ),
+                NhanTrangThai(
+                  phut == 0 ? 'Vừa gọi' : '$phut phút',
+                  fg: lau ? AppColors.rust : AppColors.brass,
+                  bg: lau ? AppColors.rustSoft : AppColors.brassSoft,
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            const Divider(),
+            for (final it in items) _dongMon(it),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _dongMon(KitchenQueueDto it) {
+    final dangGui = _dangGui.contains(it.queueId);
+    final coGhiChu = it.note != null && it.note!.trim().isNotEmpty;
+
+    return InkWell(
+      onTap: dangGui ? null : () => _markItemDone(it),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 34,
+              child: Text('${it.quantity}×',
+                  style: AppText.body(15, color: AppColors.brass, weight: FontWeight.w600)),
+            ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(it.itemName, style: AppText.body(15, weight: FontWeight.w500)),
+                  if (coGhiChu) ...[
+                    const SizedBox(height: 3),
+                    Text(it.note!,
+                        style: AppText.body(13, color: AppColors.rust).copyWith(fontStyle: FontStyle.italic)),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            // Ô tích tròn: chạm để báo món đã xong
+            Container(
+              width: 26,
+              height: 26,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: AppColors.muted.withValues(alpha: 0.6), width: 1.2),
+              ),
+              child: dangGui
+                  ? const Padding(padding: EdgeInsets.all(5), child: CircularProgressIndicator(strokeWidth: 1.5))
+                  : null,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

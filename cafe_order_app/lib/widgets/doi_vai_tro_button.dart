@@ -1,13 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/device_provider.dart';
+import '../theme/app_theme.dart';
 
 /// Nút đổi vai trò máy (Order / Bếp / Admin).
 /// Hỏi mật khẩu trước để khách ngồi ở bàn không tự đổi được.
 class DoiVaiTroButton extends StatelessWidget {
-  const DoiVaiTroButton({super.key, this.color = Colors.brown});
-
-  final Color color;
+  const DoiVaiTroButton({super.key});
 
   Future<void> _hoiMatKhau(BuildContext context) async {
     final ctrl = TextEditingController();
@@ -40,15 +39,15 @@ class DoiVaiTroButton extends StatelessWidget {
       await device.resetConfig(); // main.dart thấy isConfigured = false -> về SetupScreen
     } else if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Sai mật khẩu'), backgroundColor: Colors.red),
+        const SnackBar(content: Text('Mật khẩu không đúng'), backgroundColor: AppColors.rust),
       );
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return IconButton(
-      icon: Icon(Icons.logout_rounded, color: color),
+    return NutIcon(
+      icon: Icons.logout_rounded,
       tooltip: 'Đổi vai trò thiết bị',
       onPressed: () => _hoiMatKhau(context),
     );
