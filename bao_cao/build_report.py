@@ -11,7 +11,8 @@ from docx.table import Table
 
 TEMPLATE = sys.argv[1]
 OUT = sys.argv[2]
-HINH = r"D:\DoAn_DiDong\BaoCao\hinh"
+import os
+HINH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hinh")
 
 d = docx.Document(TEMPLATE)
 body = d.element.body
@@ -336,8 +337,8 @@ H2('1.3. MỤC TIÊU ĐỀ TÀI')
 P('**Mục tiêu tổng quát:** xây dựng ứng dụng di động hỗ trợ quán cà phê số hoá quy trình phục vụ, từ lúc khách '
   'gọi món tại bàn, bếp nhận món, khách thanh toán cho đến lúc quản lý xem doanh thu.')
 P('**Mục tiêu cụ thể:**')
-B('Ứng dụng Flutter với ba vai trò thiết bị: máy tính bảng đặt tại bàn (Customer Tablet), màn hình bếp '
-  '(Kitchen Display) và trang quản trị (Admin Dashboard).')
+B('Ứng dụng Flutter với ba vai trò thiết bị: máy gọi món đặt tại bàn, màn hình quầy pha chế và màn hình '
+  'quản lý cửa hàng; giao diện hoàn toàn bằng tiếng Việt.')
 B('Khách xem thực đơn theo danh mục, thêm món kèm ghi chú, xem giỏ hàng, thanh toán qua mã QR và theo dõi trạng '
   'thái món đang làm.')
 B('Bếp nhận danh sách món chờ theo từng bàn, cập nhật trạng thái “đã xong” để báo lại cho khách.')
@@ -446,7 +447,8 @@ TABLE(['Gói (pub.dev)', 'Công dụng trong đồ án'], [
     ['mailer', 'Gửi hoá đơn qua email (tuỳ chọn cấu hình)'],
     ['pdf, printing', 'Tạo hoá đơn PDF'],
     ['intl', 'Định dạng tiền tệ, ngày giờ'],
-    ['google_fonts, flutter_animate', 'Phông chữ và hiệu ứng chuyển động cho giao diện'],
+    ['google_fonts', 'Phông chữ Playfair Display (tiêu đề) và Be Vietnam Pro (nội dung), hiển thị đúng dấu tiếng Việt'],
+    ['flutter_localizations', 'Việt hoá các thành phần hệ thống như bộ chọn ngày'],
 ], [5, 11], 'Các thư viện Flutter sử dụng')
 H2('2.7. KIẾN TRÚC TỔNG THỂ HỆ THỐNG')
 P('Hệ thống theo mô hình **Client – Server** ba lớp:')
@@ -474,7 +476,8 @@ lib/
 │   ├── order/                 # thực đơn, giỏ hàng, lịch sử SQLite
 │   ├── kitchen/               # màn hình bếp
 │   └── admin/                 # doanh thu, CRUD món, kho
-├── widgets/payment_popup.dart # thanh toán QR
+├── widgets/                   # payment_popup (thanh toán QR), doi_vai_tro_button
+├── theme/app_theme.dart       # bảng màu, phông chữ, theme dùng chung
 └── utils/money.dart           # định dạng tiền Việt
 ''')
 CAPTION('Cấu trúc thư mục mã nguồn ứng dụng Flutter')
@@ -497,9 +500,9 @@ B('**Bước 5 – Báo món xong:** máy tại bàn theo dõi trạng thái đ�
 B('**Bước 6 – Quản lý:** quản trị viên xem doanh thu và số đơn theo khoảng ngày, quản lý món và tồn kho.')
 H3('3.1.2. Tác nhân hệ thống')
 TABLE(['Tác nhân', 'Chức năng chính'], [
-    ['Khách hàng (Customer Tablet)', 'Xem thực đơn, quản lý giỏ hàng, thanh toán QR, xem trạng thái món, xem lịch sử thanh toán trên máy'],
-    ['Nhân viên bếp (Kitchen Display)', 'Xem danh sách món chờ theo bàn, xem chi tiết, đánh dấu món đã xong'],
-    ['Quản trị viên (Admin Dashboard)', 'Thống kê doanh thu, thêm/sửa/xoá món, xem nguyên liệu tồn kho'],
+    ['Khách hàng (máy gọi món tại bàn)', 'Xem thực đơn, quản lý giỏ hàng, thanh toán QR, xem trạng thái món, xem lịch sử thanh toán trên máy'],
+    ['Nhân viên pha chế (màn hình quầy)', 'Xem các đơn chờ theo thứ tự và thời gian chờ, tích từng món đã xong'],
+    ['Quản trị viên (quản lý cửa hàng)', 'Thống kê doanh thu, thêm/sửa/ngừng bán món, xem nguyên liệu tồn kho'],
 ], [5.5, 10.5], 'Tác nhân và chức năng')
 
 H2('3.2. THIẾT KẾ CƠ SỞ DỮ LIỆU MÁY CHỦ (SQL SERVER)')
@@ -592,37 +595,54 @@ TABLE(['Phương thức', 'Đường dẫn', 'Chức năng'], [
 
 H2('3.5. GIAO DIỆN VÀ CÀI ĐẶT CHỨC NĂNG')
 H3('3.5.1. Cấu hình thiết bị')
-P('Màn hình đầu tiên cho chọn một trong ba vai trò. Với vai trò Customer Tablet, ứng dụng gọi `GET /api/tables` '
-  'để hiện danh sách bàn. Khi bấm “Complete Setup”, `DeviceProvider.setConfig()` lưu vai trò và mã bàn vào '
+P('Màn hình đầu tiên cho chọn một trong ba vai trò. Với vai trò “Máy gọi món tại bàn”, ứng dụng gọi `GET /api/tables` '
+  'để hiện danh sách bàn. Khi bấm “Hoàn tất”, `DeviceProvider.setConfig()` lưu vai trò và mã bàn vào '
   'SharedPreferences; `main.dart` dùng `Consumer<DeviceProvider>` để chuyển ngay sang màn hình tương ứng. '
-  'Muốn đổi vai trò phải nhập mật khẩu quản lý.')
+  'Muốn đổi vai trò, bấm nút thoát ở góc trên và nhập mật khẩu quản lý.')
 IMGS([HINH + r'\01_chon_vai_tro.png', HINH + r'\02_chon_ban.png'], 6, 'Màn hình chọn vai trò và chọn bàn')
 H3('3.5.2. Thực đơn và giỏ hàng')
-P('Thực đơn hiển thị dạng lưới 2 cột (`GridView`), chia danh mục bằng `BottomNavigationBar`. Chạm vào một món '
-  'mở `BottomSheet` để chọn số lượng và ghi chú. Giỏ hàng hiển thị tổng tiền, cho tăng/giảm số lượng. Mỗi thay '
+P('Thực đơn được trình bày như một tờ menu: món chia theo danh mục, mỗi dòng gồm tên, mô tả, giá và nút “+” để '
+  'thêm nhanh (nút chuyển thành số lượng khi món đã có trong giỏ); thanh danh mục nằm ngang phía trên. Chạm vào '
+  'một món mở `BottomSheet` để chọn số lượng và ghi chú cho quầy pha chế. Thanh giỏ hàng cố định ở cuối màn hình '
+  'hiện số món và tổng tiền; giỏ hàng cho tăng/giảm số lượng. Mỗi thay '
   'đổi trong `CartProvider` được ghi xuống bảng `cart_items`; khi mở lại ứng dụng, `loadFromDb()` khôi phục '
   'giỏ hàng. Danh sách món lấy từ API cũng được lưu vào `menu_cache`; nếu không kết nối được máy chủ, ứng dụng '
-  'hiển thị thực đơn đã lưu kèm thông báo.')
+  'hiển thị thực đơn đã lưu kèm thông báo “Đang ngoại tuyến”.')
 IMGS([HINH + r'\03_thuc_don.png', HINH + r'\04_gio_hang.png'], 6, 'Màn hình thực đơn và giỏ hàng')
 H3('3.5.3. Thanh toán QR và lịch sử thanh toán trên máy')
-P('Màn hình thanh toán sinh mã QR bằng `qr_flutter`, hiện tổng tiền và ô nhập email nhận hoá đơn. Khi xác nhận, '
+P('Màn hình thanh toán sinh mã QR (mô phỏng) bằng `qr_flutter`, hiện tổng tiền và ô nhập email nhận hoá đơn. Khi '
+  'bấm “Xác nhận đã thanh toán”, '
   'ứng dụng gửi đơn lên API (`POST /api/orders`), lưu đơn vào SQLite, xoá giỏ hàng, phát âm thanh và bắt đầu '
-  'theo dõi trạng thái món. Màn hình “Lịch sử thanh toán (SQLite)” đọc trực tiếp từ CSDL trên máy: danh sách '
+  'theo dõi trạng thái món. Màn hình “Lịch sử thanh toán” đọc trực tiếp từ CSDL trên máy: danh sách '
   'đơn (truy vấn `JOIN` + `GROUP BY` để đếm số món), doanh thu hôm nay (`SUM`), chạm để xem chi tiết và vuốt '
   'để xoá (có hộp thoại xác nhận, các món tự xoá theo nhờ `ON DELETE CASCADE`).')
 IMGS([HINH + r'\05_thanh_toan_qr.png', HINH + r'\06_lich_su_sqlite.png'], 6,
      'Màn hình thanh toán QR và lịch sử thanh toán lưu trong SQLite')
-H3('3.5.4. Màn hình bếp (KDS)')
-P('Màn hình bếp gọi `GET /api/kitchen/queue` mỗi 5 giây bằng `Timer.periodic`, gom các món theo bàn thành từng '
-  'thẻ. Đầu bếp mở chi tiết và đánh dấu món đã xong (`PUT /api/kitchen/status/{id}`); thông tin này được máy '
-  'tại bàn nhận ở lần kiểm tra kế tiếp và hiện hộp thoại “Đồ uống đã sẵn sàng!” kèm âm thanh.')
-H3('3.5.5. Trang quản trị (Admin)')
-P('Trang quản trị gồm ba tab: **Revenue** (tổng doanh thu, số đơn, số nguyên liệu, số nguyên liệu sắp hết theo '
-  'khoảng ngày chọn bằng `showDateRangePicker`), **Menu CRUD** (thêm, sửa, xoá món qua API) và **Inventory** '
-  '(danh sách nguyên liệu và tồn kho).')
+H3('3.5.4. Màn hình quầy pha chế (KDS)')
+P('Màn hình quầy pha chế gọi `GET /api/kitchen/queue` mỗi 5 giây bằng `Timer.periodic`, gom các món theo đơn thành '
+  'từng thẻ, ghi số bàn và số phút khách đã chờ (quá 10 phút nhãn chuyển sang màu đỏ). Nhân viên chạm vào từng món '
+  'để đánh dấu đã xong (`PUT /api/kitchen/status/{id}`); khi mọi món của đơn đã xong, máy chủ chuyển đơn sang '
+  'trạng thái hoàn tất. Máy tại bàn nhận thông tin ở lần kiểm tra kế tiếp: báo từng món “đã pha xong” và hiện '
+  'hộp thoại “Đồ uống đã sẵn sàng” kèm âm thanh.')
+H3('3.5.5. Màn hình quản lý cửa hàng')
+P('Màn hình quản lý gồm ba tab: **Doanh thu** (tổng doanh thu, số đơn hoàn tất, số nguyên liệu và số nguyên liệu '
+  'sắp hết theo khoảng ngày chọn bằng `showDateRangePicker`), **Thực đơn** (thêm, sửa món có chọn danh mục và ngừng '
+  'bán món – xoá mềm, giữ nguyên hoá đơn cũ) và **Kho nguyên liệu** (tồn kho từng nguyên liệu, nhãn “Sắp hết” / '
+  '“Đủ dùng”).')
 IMGS([HINH + r'\07_bep_kds.png', HINH + r'\09_bao_mon_xong.png'], 6,
      'Màn hình bếp (KDS) và thông báo món đã xong trên máy tại bàn')
-IMGS([HINH + r'\08_admin_doanh_thu.png'], 6, 'Trang quản trị – tab doanh thu')
+IMGS([HINH + r'\08_admin_doanh_thu.png', HINH + r'\10_admin_menu_crud.png', HINH + r'\11_admin_kho.png'], 4.9,
+     'Màn hình quản lý – tab doanh thu, thực đơn và kho nguyên liệu')
+H3('3.5.6. Thiết kế giao diện')
+P('Giao diện theo hướng tối giản, trang nhã, phù hợp không gian quán cà phê. Toàn bộ màu sắc, phông chữ và kiểu '
+  'thành phần được khai báo tập trung trong `theme/app_theme.dart`, các màn hình chỉ dùng lại nên giao diện đồng '
+  'nhất và dễ thay đổi:')
+B('**Màu sắc:** ba tông chính – nâu espresso cho chữ và nút chính, nền kem, điểm nhấn vàng đồng; thêm xanh rêu và '
+  'đỏ gạch cho trạng thái “đã xong” và cảnh báo. Không dùng gradient hay bóng đổ đậm.')
+B('**Phông chữ:** Playfair Display (có chân) cho tiêu đề và con số lớn, Be Vietnam Pro cho nội dung – hai phông hiển '
+  'thị đầy đủ dấu tiếng Việt.')
+B('**Bố cục:** đường kẻ mảnh, khoảng trắng rộng, bo góc vừa phải; nhãn nhỏ in hoa phía trên tiêu đề giúp định hướng '
+  '(ví dụ “BÀN B01”, “QUẦY PHA CHẾ”).')
 
 H2('3.6. KIỂM THỬ VÀ ĐÁNH GIÁ')
 H3('3.6.1. Phương pháp kiểm thử')
@@ -631,14 +651,14 @@ P('Nhóm kiểm thử hộp đen trên máy ảo Android Pixel 7 (Android 13) ch
   'máy chủ được kiểm tra qua Swagger.')
 H3('3.6.2. Các trường hợp kiểm thử')
 TABLE(['STT', 'Trường hợp', 'Kết quả mong đợi', 'Kết quả'], [
-    ['1', 'Chọn vai trò Customer Tablet, chọn bàn B02', 'Lưu cấu hình, mở màn hình thực đơn; mở lại app vẫn vào thẳng thực đơn', 'Đạt'],
+    ['1', 'Chọn vai trò “Máy gọi món tại bàn”, chọn bàn B02', 'Lưu cấu hình, mở màn hình thực đơn; mở lại app vẫn vào thẳng thực đơn', 'Đạt'],
     ['2', 'Tải thực đơn từ API', 'Hiện 32 món, chia 6 danh mục, giá định dạng “29.000 đ”', 'Đạt'],
     ['3', 'Thêm 2 Cà phê đen + 1 Cà phê sữa', 'Giỏ hàng 93.000 đ', 'Đạt'],
     ['4', 'Tắt hẳn ứng dụng rồi mở lại', 'Giỏ hàng vẫn còn 93.000 đ (đọc từ cart_items)', 'Đạt'],
     ['5', 'Thanh toán đơn', 'Đơn được tạo trên máy chủ, giỏ hàng trống, bếp thấy 2 món của bàn B02', 'Đạt'],
     ['6', 'Mở Lịch sử thanh toán (SQLite)', 'Hiện đơn #2 – 3 món – 93.000 đ; doanh thu hôm nay 93.000 đ', 'Đạt'],
     ['7', 'Vuốt xoá đơn trong lịch sử', 'Hỏi xác nhận; xoá đơn và các món (CASCADE)', 'Đạt'],
-    ['8', 'Tắt máy chủ API rồi mở thực đơn', 'Hiện thực đơn từ menu_cache kèm thông báo mất kết nối', 'Đạt'],
+    ['8', 'Tắt máy chủ API rồi mở thực đơn', 'Hiện thực đơn từ menu_cache kèm thông báo “Đang ngoại tuyến”', 'Đạt'],
     ['9', 'Bếp đánh dấu món đã xong', 'Máy tại bàn nhận thông báo và âm thanh trong vòng ~5 giây', 'Đạt'],
     ['10', 'Admin xem doanh thu theo tháng', 'Hiện tổng doanh thu, số đơn đúng với dữ liệu máy chủ', 'Đạt'],
 ], [1.2, 4.8, 7.8, 2.2], 'Kết quả kiểm thử', size=10.5)

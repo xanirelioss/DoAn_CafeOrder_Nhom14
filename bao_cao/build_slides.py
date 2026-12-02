@@ -6,7 +6,8 @@ from pptx.util import Emu, Inches
 from PIL import Image
 
 SRC, OUT = sys.argv[1], sys.argv[2]
-H = r"D:\DoAn_DiDong\BaoCao\hinh"
+import os
+H = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hinh")
 pr = pptx.Presentation(SRC)
 S = lambda n: pr.slides[n - 1]
 
@@ -144,6 +145,11 @@ set_lines(11, 18, ['Gói http: GET / POST / PUT / DELETE, JSON',
                    'ASP.NET Core 8 + EF Core + SQL Server',
                    'Dữ liệu dùng chung: thực đơn, đơn, bếp, doanh thu'])
 
+set_lines(12, 8, 'Máy gọi món tại bàn')
+set_lines(12, 9, 'Gọi món · Giỏ hàng · Thanh toán QR')
+set_lines(12, 12, 'Màn hình quầy pha chế')
+set_lines(12, 13, 'Nhận món · Báo món đã xong')
+set_lines(12, 16, 'Quản lý cửa hàng')
 set_lines(12, 20, 'SQLite trên máy')
 set_lines(12, 21, ['menu_cache', 'cart_items', 'local_orders'])
 set_lines(12, 24, ['REST API', '(ASP.NET Core 8)'])
@@ -169,8 +175,12 @@ for sid, t in zip([17, 19, 21, 23, 25, 27, 29, 31],
 set_lines(14, 5, 'Nghiệp vụ  ·  Tác nhân  ·  CSDL SQL Server  ·  CSDL SQLite')
 set_lines(15, 21, ['5', 'Báo xong'])
 set_lines(15, 24, ['5', 'Báo xong'])
-set_lines(15, 37, ['Gọi món giúp khách', 'Theo dõi trạng thái món', '→ Dùng chung Customer Tablet'])
-set_lines(15, 41, ['Xem món chờ theo bàn', 'Đánh dấu món đã xong', '→ Không thấy thông tin tài chính'])
+set_lines(15, 32, ['Khách hàng', '(máy tại bàn)'])
+set_lines(15, 36, ['Nhân viên', 'phục vụ'])
+set_lines(15, 40, ['Nhân viên', 'pha chế (KDS)'])
+set_lines(15, 44, ['Quản trị viên', '(quản lý)'])
+set_lines(15, 37, ['Gọi món giúp khách', 'Theo dõi trạng thái món', '→ Dùng chung máy gọi món tại bàn'])
+set_lines(15, 41, ['Xem món chờ theo đơn', 'Đánh dấu món đã xong', '→ Không thấy thông tin tài chính'])
 set_lines(15, 45, ['Thực đơn, Kho, Doanh thu', '→ Đổi vai trò thiết bị cần mật khẩu'])
 
 set_lines(16, 8, ' ')
@@ -201,45 +211,47 @@ set_lines(18, 14, ['DatabaseHelper.instance: chỉ mở CSDL một lần (single
                    'Lưu đơn + món trong transaction; lịch sử dùng JOIN + GROUP BY, doanh thu dùng SUM'])
 
 # ---------------------------------------------------------------- 19-24. Demo
-set_lines(19, 5, 'Cấu hình  ·  Gọi món  ·  Thanh toán QR  ·  SQLite  ·  Bếp KDS  ·  Admin')
+set_lines(19, 5, 'Cấu hình  ·  Gọi món  ·  Thanh toán QR  ·  SQLite  ·  Quầy pha chế  ·  Quản lý')
 
 remove_pictures(20)
 put_images(20, [H + r'\01_chon_vai_tro.png', H + r'\02_chon_ban.png'], (0.45, 1.0, 5.2, 4.3))
 set_lines(20, 8, ' '); set_lines(20, 10, ' ')
 set_lines(20, 12, ['Mở app → DeviceProvider đọc SharedPreferences',
-                   'Chưa có cấu hình → chọn vai trò (3 thẻ)',
-                   'Customer Tablet → chọn bàn (GET /api/tables)',
-                   'Complete Setup → lưu role + tableCode',
+                   'Chưa có cấu hình → chọn 1 trong 3 vai trò',
+                   'Máy gọi món tại bàn → chọn bàn (GET /api/tables)',
+                   'Hoàn tất → lưu role + tableCode',
                    'Consumer<DeviceProvider> chuyển ngay sang màn hình đúng vai trò',
                    'Đổi vai trò cần mật khẩu quản lý'])
 
 remove_pictures(21)
 put_images(21, [H + r'\03_thuc_don.png', H + r'\04_gio_hang.png'], (0.5, 0.95, 5.4, 4.4))
 set_lines(21, 8, ' ')
-set_lines(21, 12, ['GridView 2 cột, BottomNavigationBar theo danh mục',
+set_lines(21, 12, ['Thực đơn dạng tờ menu, danh mục nằm ngang',
+                   'Nút + thêm nhanh, hiện số lượng đã chọn',
                    'BottomSheet chọn số lượng + ghi chú',
-                   'CartProvider (ChangeNotifier) cập nhật UI',
-                   'Mỗi thay đổi ghi xuống bảng cart_items',
+                   'CartProvider + bảng cart_items (SQLite)',
                    'Tắt hẳn app mở lại: giỏ vẫn còn',
                    'Thực đơn lưu vào menu_cache để dùng offline'])
 
 remove_pictures(22)
 set_lines(22, 2, 'Demo 03 Thanh toán QR & Lịch sử trên máy (SQLite)')
 put_images(22, [H + r'\05_thanh_toan_qr.png', H + r'\06_lich_su_sqlite.png'], (1.5, 0.95, 7.0, 3.8))
-set_lines(22, 14, 'Luồng: Checkout → QR (qr_flutter) → xác nhận → POST /api/orders → lưu đơn vào SQLite (transaction) → xoá giỏ → âm thanh “ting ting” → theo dõi trạng thái món')
+set_lines(22, 14, 'Luồng: Thanh toán → QR (qr_flutter) → Xác nhận đã thanh toán → POST /api/orders → lưu đơn vào SQLite (transaction) → xoá giỏ → âm thanh “ting ting” → theo dõi trạng thái món')
 
+set_lines(23, 2, 'Demo 04 Màn hình quầy pha chế (KDS)')
 remove_pictures(23)
 put_images(23, [H + r'\07_bep_kds.png', H + r'\09_bao_mon_xong.png'], (0.5, 0.95, 5.8, 4.4))
 set_lines(23, 12, ['Timer.periodic 5 giây gọi GET /api/kitchen/queue',
-                   'Gom món theo bàn, hiện số lượng & ghi chú',
-                   'Đánh dấu xong: PUT /api/kitchen/status/{id}',
+                   'Thẻ theo đơn: số bàn, số phút chờ, ghi chú',
+                   'Chạm từng món để báo xong: PUT /api/kitchen/status/{id}',
                    'Máy tại bàn kiểm tra trạng thái 5 giây/lần',
-                   'Món xong → hộp thoại “Đồ uống đã sẵn sàng!” + âm thanh'])
+                   'Báo từng món + hộp thoại “Đồ uống đã sẵn sàng”'])
 
+set_lines(24, 2, 'Demo 05 Quản lý cửa hàng')
 remove_pictures(24)
 put_images(24, [H + r'\08_admin_doanh_thu.png', H + r'\10_admin_menu_crud.png', H + r'\11_admin_kho.png'],
            (0.8, 0.95, 8.4, 3.75))
-set_lines(24, 14, 'TabBar 3 tab: Revenue (doanh thu, số đơn theo khoảng ngày)  ·  Menu CRUD (thêm / sửa / xoá món)  ·  Inventory (tồn kho nguyên liệu)')
+set_lines(24, 14, '3 tab: Doanh thu (theo khoảng ngày)  ·  Thực đơn (thêm / sửa / ngừng bán món)  ·  Kho nguyên liệu (tồn kho, cảnh báo sắp hết)')
 
 # ---------------------------------------------------------------- 25. Kiểm thử
 set_lines(25, 7, 'Phương pháp: kiểm thử hộp đen trên máy ảo Pixel 7 (Android 13), API + SQL Server chạy trên cùng máy')
@@ -247,8 +259,8 @@ tbl = shape(S(25), 26).table
 rows = [
     ['TC01', 'Thêm 2 Cà phê đen + 1 Cà phê sữa, tắt hẳn app rồi mở lại', 'Giỏ hàng vẫn còn 93.000 đ (đọc từ cart_items)', '✓  ĐẠT'],
     ['TC02', 'Thanh toán đơn bàn B02', 'Đơn lên máy chủ, bếp thấy món, lịch sử SQLite có đơn', '✓  ĐẠT'],
-    ['TC03', 'Tắt API rồi mở lại app', 'Thực đơn hiện từ menu_cache, có thông báo mất kết nối', '✓  ĐẠT'],
-    ['TC04', 'Bếp đánh dấu món đã xong', 'Máy tại bàn hiện “Đồ uống đã sẵn sàng!” trong ~5 giây', '✓  ĐẠT'],
+    ['TC03', 'Tắt API rồi mở lại app', 'Thực đơn hiện từ menu_cache, có thông báo “Đang ngoại tuyến”', '✓  ĐẠT'],
+    ['TC04', 'Bếp đánh dấu món đã xong', 'Máy tại bàn hiện “Đồ uống đã sẵn sàng” trong ~5 giây', '✓  ĐẠT'],
 ]
 for r, vals in zip(list(tbl.rows)[1:], rows):
     for c, v in zip(r.cells, vals):
