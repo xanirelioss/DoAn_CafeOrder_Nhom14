@@ -5,6 +5,8 @@
 > Cuối mỗi giờ có **bài tự kiểm tra**. Trả lời được hết là đủ tự tin đi vấn đáp.
 >
 > Cách học hiệu quả: mở song song file này với Android Studio (thư mục `cafe_order_app`) và Visual Studio (`backend/DoAnFlutterAPI.sln`). Mỗi khi tài liệu nhắc tới file nào thì mở file đó ra đọc.
+>
+> Đọc xong một giờ thì làm buổi thực hành tương ứng trong **[Lộ trình học thực hành](LO_TRINH_HOC_THUC_HANH.md)**: tự sửa code, có bài tập và đáp án.
 
 | Giờ | Chủ đề | Mục tiêu |
 |---|---|---|

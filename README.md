@@ -11,9 +11,11 @@ GVHD: **TS. Trần Xuân Thanh Phúc**
 
 Ứng dụng chạy trên máy tính bảng Android đặt tại quán. Mỗi máy được gán một **vai trò**:
 
-- **Customer Tablet** (đặt ở bàn): khách xem thực đơn, chọn món, thanh toán bằng QR (mô phỏng), theo dõi món đã làm xong chưa.
-- **Kitchen Display** (đặt ở bếp): thấy danh sách món cần làm theo thứ tự, bấm "xong" từng món.
-- **Admin Dashboard** (chủ quán): xem doanh thu, thêm/sửa/xoá món, xem kho nguyên liệu.
+- **Máy gọi món tại bàn**: khách xem thực đơn, chọn món, thanh toán bằng QR (mô phỏng), theo dõi món đã làm xong chưa.
+- **Màn hình quầy pha chế**: thấy danh sách món cần làm theo thứ tự chờ, tick xong từng món.
+- **Quản lý cửa hàng** (chủ quán): xem doanh thu, thêm/sửa/ngừng bán món, xem kho nguyên liệu.
+
+Giao diện tiếng Việt, phong cách tối giản: nền kem, chữ nâu espresso, điểm nhấn vàng đồng; tiêu đề Playfair Display, nội dung Be Vietnam Pro. Toàn bộ màu và kiểu chữ nằm trong `lib/theme/app_theme.dart`.
 
 ## Công nghệ
 
@@ -42,7 +44,8 @@ GVHD: **TS. Trần Xuân Thanh Phúc**
 │   │   ├── providers/       DeviceProvider, CartProvider, MenuProvider
 │   │   ├── services/        ApiService (REST), EmailService, PdfService
 │   │   ├── screens/         setup / order / kitchen / admin
-│   │   ├── widgets/         PaymentPopup
+│   │   ├── widgets/         PaymentPopup, DoiVaiTroButton
+│   │   ├── theme/           AppColors, AppText, AppTheme (giao diện toàn app)
 │   │   └── utils/money.dart Định dạng tiền Việt (45.000 đ)
 │   └── docs/sqlite_schema.sql   Dán vào https://sqliteonline.com để thử
 ├── backend/
@@ -50,7 +53,9 @@ GVHD: **TS. Trần Xuân Thanh Phúc**
 │   ├── DoAnFlutterAPI/      Mã nguồn Web API
 │   └── CafeDB_LocalDB.sql   Script tạo CSDL + dữ liệu mẫu
 ├── bao_cao/                 Báo cáo (.docx/.pdf), slide (.pptx/.pdf), hình minh hoạ
-└── docs/LO_TRINH_6_GIO.md   Lộ trình 6 giờ tìm hiểu toàn bộ đề tài
+└── docs/
+    ├── LO_TRINH_6_GIO.md          Lộ trình 6 giờ đọc hiểu toàn bộ đề tài
+    └── LO_TRINH_HOC_THUC_HANH.md  7 buổi thực hành: tự sửa code, có bài tập và đáp án
 ```
 
 ## Chạy demo (Windows + Android Studio)
@@ -105,10 +110,11 @@ Không truyền hai tham số thì app chỉ ghi log "Chưa cấu hình SMTP…"
 | `lib/data/menu_cache_repository.dart` | Lưu thực đơn (transaction + batch). Mất mạng vẫn hiện thực đơn |
 | `lib/data/cart_repository.dart` | Giỏ hàng: tắt app, mở lại vẫn còn |
 | `lib/data/local_order_repository.dart` | Lịch sử thanh toán: transaction, `LEFT JOIN`, `GROUP BY`, `SUM`, `ON DELETE CASCADE` |
-| `lib/screens/order/local_history_screen.dart` | Màn hình đọc lịch sử từ SQLite (nút 🧾 trên thanh tiêu đề) |
+| `lib/screens/order/local_history_screen.dart` | Màn hình đọc lịch sử từ SQLite (nút *Lịch sử thanh toán trên máy* trên thanh tiêu đề) |
 | `docs/sqlite_schema.sql` | Dán vào https://sqliteonline.com để xem bảng và chạy thử truy vấn |
 
 ## Tài liệu
 
-- **[docs/LO_TRINH_6_GIO.md](docs/LO_TRINH_6_GIO.md)**: lộ trình 6 giờ đi qua toàn bộ đề tài, từ CSDL, API, Flutter đến SQLite, kèm các lỗi đã gặp và câu hỏi vấn đáp.
+- **[docs/LO_TRINH_6_GIO.md](docs/LO_TRINH_6_GIO.md)**: lộ trình 6 giờ đi qua toàn bộ đề tài, từ CSDL, API, Flutter đến SQLite, kèm các lỗi đã gặp và câu hỏi vấn đáp. **Đọc cái này trước.**
+- **[docs/LO_TRINH_HOC_THUC_HANH.md](docs/LO_TRINH_HOC_THUC_HANH.md)**: 7 buổi thực hành cho thành viên nhóm. Mỗi buổi sửa code thật (thêm getter vào Provider, nâng CSDL SQLite lên phiên bản 3, đổi theme…), có gợi ý, đáp án và câu hỏi vấn đáp. Kèm hướng dẫn dùng Git theo nhánh khi làm việc nhóm.
 - `bao_cao/`: báo cáo và slide. Hai file `build_report.py` / `build_slides.py` sinh lại báo cáo và slide từ file mẫu.
