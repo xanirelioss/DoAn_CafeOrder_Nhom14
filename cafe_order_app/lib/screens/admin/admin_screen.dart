@@ -506,6 +506,102 @@ class _InventoryTabState extends State<InventoryTab> {
     }
   }
 
+  void _showForm() {
+    final nameCtrl = TextEditingController();
+    final stockCtrl = TextEditingController();
+    final minCtrl = TextEditingController();
+    String unit = 'gram';
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setModalState) => Padding(
+          padding: EdgeInsets.fromLTRB(28, 0, 28, MediaQuery.of(context).viewInsets.bottom + 28),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('NGUYÊN LIỆU MỚI', style: AppText.eyebrow()),
+                const SizedBox(height: 6),
+                Text('Thêm nguyên liệu', style: AppText.display(26)),
+                const SizedBox(height: 24),
+                TextField(
+                  controller: nameCtrl,
+                  decoration: const InputDecoration(labelText: 'Tên nguyên liệu'),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: unit,
+                  isExpanded: true,
+                  dropdownColor: AppColors.paper,
+                  decoration: const InputDecoration(labelText: 'Đơn vị'),
+                  items: const [
+                    DropdownMenuItem(value: 'gram', child: Text('gram')),
+                    DropdownMenuItem(value: 'ml', child: Text('ml')),
+                  ],
+                  onChanged: (v) => setModalState(() => unit = v ?? unit),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: stockCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        decoration: InputDecoration(labelText: 'Tồn hiện tại', suffixText: unit),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: TextField(
+                        controller: minCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        decoration: InputDecoration(labelText: 'Mức tối thiểu', suffixText: unit),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 20),
+                ElevatedButton(
+                  onPressed: () async {
+                    if (nameCtrl.text.trim().isEmpty) {
+                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                        content: Text('Vui lòng nhập tên nguyên liệu'),
+                        backgroundColor: AppColors.rust,
+                      ));
+                      return;
+                    }
+                    final data = {
+                      'name': nameCtrl.text.trim(),
+                      'unit': unit,
+                      'currentStock': double.tryParse(stockCtrl.text.replaceAll(',', '.')) ?? 0,
+                      'minStock': double.tryParse(minCtrl.text.replaceAll(',', '.')) ?? 0,
+                    };
+                    try {
+                      await ApiService.createIngredient(data);
+                      if (context.mounted) Navigator.pop(context);
+                      _fetchIngredients();
+                    } catch (e) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                          content: Text('Không lưu được: ${e.toString().replaceFirst('Exception: ', '')}'),
+                          backgroundColor: AppColors.rust,
+                        ));
+                      }
+                    }
+                  },
+                  child: const Text('Thêm nguyên liệu'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_isLoading) return const Center(child: CircularProgressIndicator());
@@ -526,11 +622,22 @@ class _InventoryTabState extends State<InventoryTab> {
         separatorBuilder: (_, i) => i == 0 ? const SizedBox(height: 8) : const Divider(),
         itemBuilder: (context, index) {
           if (index == 0) {
-            return Text(
-              _ingredients.isEmpty
-                  ? 'Chưa có nguyên liệu nào'
-                  : '${_ingredients.length} nguyên liệu  ·  $sapHet sắp hết',
-              style: AppText.body(14, color: AppColors.muted),
+            return Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _ingredients.isEmpty
+                        ? 'Chưa có nguyên liệu nào'
+                        : '${_ingredients.length} nguyên liệu  ·  $sapHet sắp hết',
+                    style: AppText.body(14, color: AppColors.muted),
+                  ),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _showForm,
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('Thêm'),
+                ),
+              ],
             );
           }
           final item = _ingredients[index - 1];

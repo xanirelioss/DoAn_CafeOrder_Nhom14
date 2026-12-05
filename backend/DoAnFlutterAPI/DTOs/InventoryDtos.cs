@@ -12,6 +12,14 @@ namespace DoAnFlutterAPI.DTOs
         public decimal MinStock { get; set; }
     }
 
+    public class IngredientCreateDto
+    {
+        public string Name { get; set; } = null!;
+        public string Unit { get; set; } = "gram"; // "gram" hoặc "ml"
+        public decimal CurrentStock { get; set; }
+        public decimal MinStock { get; set; }
+    }
+
     // Stock Transaction DTOs
     public class StockTransactionDto
     {
