@@ -10,6 +10,7 @@ import 'screens/setup/setup_screen.dart';
 import 'screens/order/order_main_screen.dart';
 import 'screens/kitchen/kitchen_screen.dart';
 import 'screens/admin/admin_screen.dart';
+import 'widgets/doi_vai_tro_button.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -50,10 +51,17 @@ class MyApp extends StatelessWidget {
         builder: (context, device, child) {
           if (!device.isConfigured) return const SetupScreen();
 
-          // Conditional routing based on role
-          if (device.role == 'order') return const OrderMainScreen();
-          if (device.role == 'kitchen') return const KitchenScreen();
-          if (device.role == 'admin') return const AdminScreen();
+          // Conditional routing based on role.
+          // Bọc ChanBackVeChonVaiTro: Back của điện thoại -> hỏi mật khẩu -> về chọn vai trò.
+          if (device.role == 'order') {
+            return const ChanBackVeChonVaiTro(child: OrderMainScreen());
+          }
+          if (device.role == 'kitchen') {
+            return const ChanBackVeChonVaiTro(child: KitchenScreen());
+          }
+          if (device.role == 'admin') {
+            return const ChanBackVeChonVaiTro(child: AdminScreen());
+          }
 
           return const SetupScreen();
         },

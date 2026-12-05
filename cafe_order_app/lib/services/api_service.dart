@@ -347,4 +347,26 @@ class ApiService {
     }
     return [];
   }
+
+  
+  static Future<void> createIngredient(Map<String, dynamic> data) async {
+    final response = await http
+        .post(
+          Uri.parse('$baseUrl/ingredients'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode(data),
+        )
+        .timeout(timeoutDuration);
+
+    if (response.statusCode != 200 && response.statusCode != 201) {
+      var msg = 'Không thêm được nguyên liệu';
+      try {
+        final j = jsonDecode(response.body);
+        if (j['message'] is String && (j['message'] as String).isNotEmpty) {
+          msg = j['message'];
+        }
+      } catch (_) {}
+      throw Exception(msg);
+    }
+  }
 }
