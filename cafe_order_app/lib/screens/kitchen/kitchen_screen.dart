@@ -16,7 +16,8 @@ class _KitchenScreenState extends State<KitchenScreen> {
   Timer? _timer;
   List<KitchenQueueDto> _queueItems = [];
   bool _isLoading = true;
-  final Set<int> _dangGui = {}; // queueId đang gửi lệnh "xong"
+  final Set<int> _dangGui = {}; // queueId đang gửi lệnh
+  final List<KitchenQueueDto> _vuaXong = []; // món vừa bấm xong, để hoàn tác (mới nhất ở cuối)
 
   @override
   void initState() {
@@ -47,19 +48,71 @@ class _KitchenScreenState extends State<KitchenScreen> {
     }
   }
 
+  void _thongBao(Widget noiDung, {SnackBarAction? action, int giay = 3, bool loi = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: noiDung,
+        action: action,
+        duration: Duration(seconds: giay),
+        backgroundColor: loi ? AppColors.rust : null,
+      ));
+  }
+
   Future<void> _markItemDone(KitchenQueueDto item) async {
     setState(() => _dangGui.add(item.queueId));
     try {
       await ApiService.updateKitchenStatus(item.queueId, 'done');
+      _vuaXong.add(item);
+      if (_vuaXong.length > 10) _vuaXong.removeAt(0);
       await _fetchQueue(silent: true);
+      _thongBao(
+        Row(
+          children: [
+            const Icon(Icons.check, color: AppColors.brassSoft, size: 18),
+            const SizedBox(width: 12),
+            Expanded(child: Text('Đã pha xong ${item.quantity} × ${item.itemName}')),
+          ],
+        ),
+        action: SnackBarAction(label: 'Hoàn tác', onPressed: () => _hoanTac(item)),
+        giay: 5,
+      );
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Không cập nhật được: $e'), backgroundColor: AppColors.rust),
-        );
-      }
+      _thongBao(Text('Không cập nhật được: $e'), loi: true);
     } finally {
       if (mounted) setState(() => _dangGui.remove(item.queueId));
+    }
+  }
+
+  /// Hoàn tác một món đã bấm xong (mặc định: món gần nhất).
+  Future<void> _hoanTac([KitchenQueueDto? chon]) async {
+    final item = chon ?? (_vuaXong.isEmpty ? null : _vuaXong.last);
+    if (item == null) return;
+    try {
+      await ApiService.updateKitchenStatus(item.queueId, 'waiting');
+      _vuaXong.removeWhere((e) => e.queueId == item.queueId);
+      await _fetchQueue(silent: true);
+      _thongBao(Text('Đã hoàn tác: ${item.quantity} × ${item.itemName}'));
+    } catch (e) {
+      _thongBao(Text('Không hoàn tác được: $e'), loi: true);
+    }
+  }
+
+  /// Đồng ý hoặc từ chối yêu cầu hủy của phục vụ.
+  Future<void> _xuLyHuy(KitchenQueueDto it, bool dongY) async {
+    setState(() => _dangGui.add(it.queueId));
+    try {
+      await ApiService.resolveCancel(it.queueId, dongY);
+      await _fetchQueue(silent: true);
+      _thongBao(Text(dongY
+          ? 'Đã hủy ${it.quantity} × ${it.itemName}'
+          : 'Đã từ chối yêu cầu hủy ${it.itemName}'));
+    } catch (e) {
+      _thongBao(Text(e.toString().replaceAll('Exception: ', '')), loi: true);
+      await _fetchQueue(silent: true);
+    } finally {
+      if (mounted) setState(() => _dangGui.remove(it.queueId));
     }
   }
 
@@ -72,6 +125,8 @@ class _KitchenScreenState extends State<KitchenScreen> {
     }
     final orderIds = grouped.keys.toList()..sort();
     final tongMon = _queueItems.fold<int>(0, (s, e) => s + e.quantity);
+    final soHuy = _queueItems.where((e) => e.cancelStatus == 'requested').length;
+    final coHoanTac = _vuaXong.isNotEmpty;
 
     return Scaffold(
       body: SafeArea(
@@ -95,10 +150,24 @@ class _KitchenScreenState extends State<KitchenScreen> {
                           orderIds.isEmpty ? 'Không có đơn nào' : '${orderIds.length} đơn  ·  $tongMon món',
                           style: AppText.body(13.5, color: AppColors.muted),
                         ),
+                        if (soHuy > 0) ...[
+                          const SizedBox(height: 2),
+                          Text('$soHuy yêu cầu hủy đang chờ',
+                              style: AppText.body(13.5, color: AppColors.rust, weight: FontWeight.w600)),
+                        ],
                       ],
                     ),
                   ),
-                  NutIcon(icon: Icons.refresh, tooltip: 'Làm mới', onPressed: () => _fetchQueue()),
+                  Opacity(
+                    opacity: coHoanTac ? 1 : 0.35,
+                    child: NutIcon(
+                      icon: Icons.undo,
+                      tooltip: coHoanTac
+                          ? 'Hoàn tác: ${_vuaXong.last.quantity} × ${_vuaXong.last.itemName}'
+                          : 'Chưa có món nào để hoàn tác',
+                      onPressed: coHoanTac ? () => _hoanTac() : null,
+                    ),
+                  ),
                   const DoiVaiTroButton(),
                 ],
               ),
@@ -197,47 +266,103 @@ class _KitchenScreenState extends State<KitchenScreen> {
   Widget _dongMon(KitchenQueueDto it) {
     final dangGui = _dangGui.contains(it.queueId);
     final coGhiChu = it.note != null && it.note!.trim().isNotEmpty;
+    final yeuCauHuy = it.cancelStatus == 'requested';
 
-    return InkWell(
-      onTap: dangGui ? null : () => _markItemDone(it),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(
-              width: 34,
-              child: Text('${it.quantity}×',
-                  style: AppText.body(15, color: AppColors.brass, weight: FontWeight.w600)),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        InkWell(
+          onTap: dangGui ? null : () => _markItemDone(it),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 34,
+                  child: Text('${it.quantity}×',
+                      style: AppText.body(15, color: AppColors.brass, weight: FontWeight.w600)),
+                ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(it.itemName, style: AppText.body(15, weight: FontWeight.w500)),
+                      if (coGhiChu) ...[
+                        const SizedBox(height: 3),
+                        Text(it.note!,
+                            style: AppText.body(13, color: AppColors.rust).copyWith(fontStyle: FontStyle.italic)),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                // Ô tích tròn: chạm để báo món đã xong
+                Container(
+                  width: 26,
+                  height: 26,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: AppColors.muted.withValues(alpha: 0.6), width: 1.2),
+                  ),
+                  child: dangGui
+                      ? const Padding(padding: EdgeInsets.all(5), child: CircularProgressIndicator(strokeWidth: 1.5))
+                      : null,
+                ),
+              ],
             ),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(it.itemName, style: AppText.body(15, weight: FontWeight.w500)),
-                  if (coGhiChu) ...[
-                    const SizedBox(height: 3),
-                    Text(it.note!,
-                        style: AppText.body(13, color: AppColors.rust).copyWith(fontStyle: FontStyle.italic)),
-                  ],
-                ],
-              ),
-            ),
-            const SizedBox(width: 12),
-            // Ô tích tròn: chạm để báo món đã xong
-            Container(
-              width: 26,
-              height: 26,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(color: AppColors.muted.withValues(alpha: 0.6), width: 1.2),
-              ),
-              child: dangGui
-                  ? const Padding(padding: EdgeInsets.all(5), child: CircularProgressIndicator(strokeWidth: 1.5))
-                  : null,
-            ),
-          ],
+          ),
         ),
+        if (yeuCauHuy) _khungYeuCauHuy(it, dangGui),
+      ],
+    );
+  }
+
+  /// Khung đỏ nhạt: phục vụ xin hủy món này. Chưa pha -> đồng ý; đang pha -> từ chối.
+  Widget _khungYeuCauHuy(KitchenQueueDto it, bool dangGui) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(
+        color: AppColors.rustSoft,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.delete_outline, size: 18, color: AppColors.rust),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text('Phục vụ yêu cầu hủy món này',
+                    style: AppText.body(13.5, color: AppColors.rust, weight: FontWeight.w600)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: dangGui ? null : () => _xuLyHuy(it, false),
+                  child: const Text('Từ chối'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: AppColors.rust),
+                  onPressed: dangGui ? null : () => _xuLyHuy(it, true),
+                  child: const Text('Đồng ý hủy'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text('Chưa pha: đồng ý hủy  ·  Đang pha: từ chối',
+              style: AppText.body(12, color: AppColors.muted)),
+        ],
       ),
     );
   }

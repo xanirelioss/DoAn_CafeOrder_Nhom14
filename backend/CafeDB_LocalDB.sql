@@ -148,7 +148,9 @@ CREATE TABLE OrderItems (
                     CONSTRAINT CK_OrderItems_Qty CHECK (Quantity > 0),
     Note            NVARCHAR(300)   NULL,       -- 'ít đá', 'nhiều đường', 'không đường'
     ItemStatus      NVARCHAR(20)    NOT NULL    DEFAULT N'pending'
-                    CONSTRAINT CK_OrderItems_Status CHECK (ItemStatus IN (N'pending',N'done'))
+                    CONSTRAINT CK_OrderItems_Status CHECK (ItemStatus IN (N'pending',N'done',N'cancelled')),
+    CancelStatus    NVARCHAR(20)    NULL        -- NULL | requested | approved | rejected (yêu cầu hủy món)
+                    CONSTRAINT CK_OrderItems_Cancel CHECK (CancelStatus IN (N'requested',N'approved',N'rejected'))
 );
 GO
 
@@ -177,7 +179,7 @@ CREATE TABLE KitchenQueue (
     Quantity        INT             NOT NULL,
     Note            NVARCHAR(300)   NULL,
     Status          NVARCHAR(20)    NOT NULL DEFAULT N'waiting'
-                    CONSTRAINT CK_KitchenQueue_Status CHECK (Status IN (N'waiting',N'done')),
+                    CONSTRAINT CK_KitchenQueue_Status CHECK (Status IN (N'waiting',N'done',N'cancelled')),
     OrderedAt       DATETIME2       NOT NULL DEFAULT GETDATE(),
     DoneAt          DATETIME2       NULL
 );

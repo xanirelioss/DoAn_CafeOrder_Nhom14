@@ -20,7 +20,8 @@ class DatabaseHelper {
   /// Tăng số này MỖI LẦN đổi cấu trúc bảng, và thêm một bước vào [_nangCap].
   ///   Bản 1: menu_cache, cart_items
   ///   Bản 2: thêm local_orders, local_order_items (lịch sử thanh toán)
-  static const phienBan = 2;
+  ///   Bản 3: cart_items khoá theo line_key (món + ghi chú) để tách dòng theo ghi chú
+  static const phienBan = 3;
 
   Future<Database>? _dangMo;
 
@@ -53,12 +54,14 @@ class DatabaseHelper {
   Future<void> _taoMoi(Database db, int version) async {
     await _taoBanMot(db);
     await _lenBan2(db);
+    await _lenBan3(db);
   }
 
   /* --------------------------------------------------- nâng cấp */
 
   Future<void> _nangCap(Database db, int banCu, int banMoi) async {
     if (banCu < 2) await _lenBan2(db);
+    if (banCu < 3) await _lenBan3(db);
   }
 
   static Future<void> _taoBanMot(Database db) async {
@@ -112,5 +115,20 @@ class DatabaseHelper {
     ''');
     await db.execute(
         'CREATE INDEX idx_local_orders_created ON local_orders(created_at)');
+  }
+
+  /// Giỏ hàng chỉ là dữ liệu tạm nên tạo lại bảng, không chuyển dữ liệu cũ.
+  static Future<void> _lenBan3(Database db) async {
+    await db.execute('DROP TABLE cart_items');
+    await db.execute('''
+      CREATE TABLE cart_items (
+        line_key     TEXT    PRIMARY KEY,
+        menu_item_id INTEGER NOT NULL,
+        name         TEXT    NOT NULL,
+        price        REAL    NOT NULL CHECK (price >= 0),
+        quantity     INTEGER NOT NULL CHECK (quantity > 0),
+        note         TEXT
+      )
+    ''');
   }
 }

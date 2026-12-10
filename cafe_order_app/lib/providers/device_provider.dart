@@ -28,6 +28,14 @@ class DeviceProvider with ChangeNotifier {
     notifyListeners();
   }
 
+    /// Đổi bàn phục vụ, giữ nguyên vai trò.
+  Future<void> setTable(String tableCode) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('tableCode', tableCode);
+    _tableCode = tableCode;
+    notifyListeners();
+  }
+
   bool checkExitPassword(String password) => password == '123456';
 
   /// Xoá vai trò đã lưu -> app quay về màn hình chọn vai trò.

@@ -33,10 +33,19 @@ class _OrderMainScreenState extends State<OrderMainScreen> {
   Timer? _menuTimer;
   bool _isConnectingErrorShown = false;
 
+  // Tìm món
+  String _tuKhoa = '';
+  final TextEditingController _timCtrl = TextEditingController();
+
+  // Đơn hiện tại của bàn (các đơn còn món chưa xong) + theo dõi yêu cầu hủy
+  final ValueNotifier<List<OrderResponseDto>> _donHienTai = ValueNotifier([]);
+  final Map<int, List<String>> _choHuy = {}; // orderItemId -> [orderId, tên món] đang chờ quầy duyệt
+  bool _dangCapNhatDon = false;
+
   // Theo dõi đơn vừa thanh toán
   String? _lastOrderId;
   Timer? _orderStatusTimer;
-  final Set<int> _notifiedQueueItems = {}; // các món đã báo "xong"
+  final Set<int> _notifiedQueueItems = {}; // các món đã báo "xong" (theo orderItemId)
   final AudioPlayer _audioPlayer = AudioPlayer();
 
   @override
@@ -44,11 +53,12 @@ class _OrderMainScreenState extends State<OrderMainScreen> {
     super.initState();
     _initAudio();
     _fetchMenu();
-    // Tự động cập nhật thực đơn mỗi 5 giây (giống màn hình bếp)
-    _menuTimer = Timer.periodic(
-      const Duration(seconds: 5),
-      (_) => _fetchMenu(silent: true),
-    );
+    // Tự động cập nhật thực đơn + đơn hiện tại mỗi 5 giây
+    _menuTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      _fetchMenu(silent: true);
+      _capNhatDonHienTai();
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _capNhatDonHienTai());
   }
 
   void _initAudio() {
@@ -76,8 +86,34 @@ class _OrderMainScreenState extends State<OrderMainScreen> {
     _menuTimer?.cancel();
     _orderStatusTimer?.cancel();
     _audioPlayer.dispose();
+    _timCtrl.dispose();
+    _donHienTai.dispose();
     super.dispose();
   }
+
+  /// Bỏ dấu tiếng Việt để gõ "ca phe" vẫn tìm ra "Cà phê".
+  static String _boDau(String s) {
+    const nhom = {
+      'a': 'àáạảãâầấậẩẫăằắặẳẵ',
+      'e': 'èéẹẻẽêềếệểễ',
+      'i': 'ìíịỉĩ',
+      'o': 'òóọỏõôồốộổỗơờớợởỡ',
+      'u': 'ùúụủũưừứựửữ',
+      'y': 'ỳýỵỷỹ',
+      'd': 'đ',
+    };
+    var r = s.toLowerCase();
+    nhom.forEach((k, v) {
+      for (final c in v.split('')) {
+        r = r.replaceAll(c, k);
+      }
+    });
+    return r;
+  }
+
+  /// Đơn còn ít nhất một món chưa xong và chưa bị hủy.
+  static bool _conMonChuaXong(OrderResponseDto o) =>
+      o.items.any((i) => i.itemStatus != 'done' && i.itemStatus != 'cancelled');
 
   /* ------------------------------------------------------------ dữ liệu */
 
@@ -103,10 +139,7 @@ class _OrderMainScreenState extends State<OrderMainScreen> {
         // Tự động cập nhật giá trong giỏ hàng nếu có thay đổi
         final cart = Provider.of<CartProvider>(context, listen: false);
         for (final item in items) {
-          final trongGio = cart.items[item.menuItemId];
-          if (trongGio != null && trongGio.price != item.price) {
-            cart.updatePrice(item.menuItemId, item.price);
-          }
+          cart.updatePrice(item.menuItemId, item.price);
         }
       }
     } catch (e) {
@@ -143,10 +176,95 @@ class _OrderMainScreenState extends State<OrderMainScreen> {
     }
   }
 
+  /// Tải các đơn còn món chưa xong của bàn đang phục vụ.
+  Future<void> _capNhatDonHienTai() async {
+    if (!mounted || _dangCapNhatDon) return;
+    final maBan = context.read<DeviceProvider>().tableCode;
+    if (maBan.isEmpty) {
+      _donHienTai.value = [];
+      return;
+    }
+    _dangCapNhatDon = true;
+    try {
+      final ds = await ApiService.getActiveOrdersByTable(maBan);
+      if (!mounted) return;
+      await _baoThayDoiHuy(ds);
+      if (!mounted) return;
+      _donHienTai.value = ds;
+    } catch (e) {
+      debugPrint('Lỗi tải đơn hiện tại: $e');
+    } finally {
+      _dangCapNhatDon = false;
+    }
+  }
+
+  /// So với lần trước: món nào vừa được quầy hủy / từ chối hủy thì báo cho phục vụ.
+  Future<void> _baoThayDoiHuy(List<OrderResponseDto> moi) async {
+    final conThay = <int, OrderItem>{};
+    for (final o in moi) {
+      for (final it in o.items) {
+        conThay[it.orderItemId] = it;
+      }
+    }
+
+    final daXuLy = <int>[];
+    for (final e in _choHuy.entries.toList()) {
+      OrderItem? mon = conThay[e.key];
+      if (mon == null) {
+        // Đơn đã rời danh sách "hiện tại": hỏi lại máy chủ xem món này ra sao
+        try {
+          final o = await ApiService.getOrder(int.parse(e.value[0]));
+          for (final x in o.items) {
+            if (x.orderItemId == e.key) mon = x;
+          }
+        } catch (_) {
+          continue;
+        }
+      }
+      if (mon == null) {
+        daXuLy.add(e.key);
+        continue;
+      }
+      final ten = e.value[1];
+      if (mon.itemStatus == 'cancelled') {
+        _thongBao('Quầy đã hủy $ten');
+        daXuLy.add(e.key);
+      } else if (mon.cancelStatus == 'rejected') {
+        _thongBao('Quầy từ chối hủy $ten — hãy trao đổi với quầy', canhBao: true);
+        daXuLy.add(e.key);
+      } else if (mon.itemStatus == 'done') {
+        daXuLy.add(e.key);
+      }
+    }
+    daXuLy.forEach(_choHuy.remove);
+
+    for (final o in moi) {
+      for (final it in o.items) {
+        if (it.cancelStatus == 'requested' &&
+            it.itemStatus != 'done' &&
+            it.itemStatus != 'cancelled') {
+          _choHuy[it.orderItemId] = [o.orderId, it.name];
+        }
+      }
+    }
+  }
+
+  void _thongBao(String noiDung, {bool canhBao = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(noiDung),
+        backgroundColor: canhBao ? AppColors.rust : null,
+        duration: const Duration(seconds: 4),
+      ));
+  }
+
   void _startTrackingOrder(String orderId) {
     _lastOrderId = orderId;
     _orderStatusTimer?.cancel();
     _notifiedQueueItems.clear();
+    _capNhatDonHienTai(); // đơn mới -> hiện nút "Đơn hiện tại" ngay
 
     _orderStatusTimer = Timer.periodic(const Duration(seconds: 5), (timer) async {
       if (_lastOrderId == null) {
@@ -159,16 +277,20 @@ class _OrderMainScreenState extends State<OrderMainScreen> {
 
         // 1. Thông báo cho từng món vừa làm xong
         for (final item in order.items) {
-          if (item.itemStatus == 'done' && !_notifiedQueueItems.contains(item.menuItemId)) {
-            _notifiedQueueItems.add(item.menuItemId);
+          if (item.itemStatus == 'done' && !_notifiedQueueItems.contains(item.orderItemId)) {
+            _notifiedQueueItems.add(item.orderItemId);
             _showItemDoneNotification(item.name);
           }
         }
 
-        // 2. Tất cả các món đã xong → báo khách ra quầy nhận
-        final isOrderReady =
-            order.items.isNotEmpty && order.items.every((item) => item.itemStatus == 'done');
-        if (isOrderReady) {
+        // 2. Các món còn lại (không tính món đã hủy) đã xong hết -> báo khách ra quầy nhận
+        final conLai = order.items.where((i) => i.itemStatus != 'cancelled').toList();
+        if (conLai.isEmpty) {
+          timer.cancel();
+          _lastOrderId = null;
+          return;
+        }
+        if (conLai.every((item) => item.itemStatus == 'done')) {
           timer.cancel();
           _lastOrderId = null;
           _showOrderReadyAlert();
@@ -238,96 +360,97 @@ class _OrderMainScreenState extends State<OrderMainScreen> {
     );
   }
 
-  void _showHistoryBottomSheet() {
-    final device = Provider.of<DeviceProvider>(context, listen: false);
+  /* ------------------------------------------------------------ đơn hiện tại */
+
+  Future<void> _guiYeuCauHuy(OrderItem it) async {
+    try {
+      await ApiService.requestCancelItem(it.orderItemId);
+      await _capNhatDonHienTai(); // nhãn "Chờ quầy duyệt" hiện ngay
+    } catch (e) {
+      if (!mounted) return;
+      showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Không gửi được yêu cầu'),
+          content: Text(e.toString().replaceAll('Exception: ', '')),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Đã hiểu')),
+          ],
+        ),
+      );
+      _capNhatDonHienTai();
+    }
+  }
+
+  List<Widget> _khoiDon(OrderResponseDto o) {
+    final gio =
+        '${o.orderDate.hour.toString().padLeft(2, '0')}:${o.orderDate.minute.toString().padLeft(2, '0')}';
+    return [
+      Padding(
+        padding: const EdgeInsets.only(top: 18, bottom: 4),
+        child: Text('ĐƠN #${o.orderId}  ·  $gio', style: AppText.eyebrow()),
+      ),
+      for (final it in o.items) ...[
+        _DongMonHuy(
+          key: ValueKey(it.orderItemId),
+          it: it,
+          onYeuCauHuy: () => _guiYeuCauHuy(it),
+        ),
+        const Divider(height: 1),
+      ],
+    ];
+  }
+
+  void _moDonHienTai() {
+    final maBan = context.read<DeviceProvider>().tableCode;
 
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      builder: (context) {
-        return DraggableScrollableSheet(
-          initialChildSize: 0.6,
-          maxChildSize: 0.9,
-          minChildSize: 0.4,
-          expand: false,
-          builder: (context, scrollController) {
-            return FutureBuilder<List<OrderResponseDto>>(
-              future: ApiService.getTables().then((tables) {
-                final table = tables.firstWhere((t) => t.tableCode == device.tableCode);
-                // Bàn chưa có phiên mở (khách mới / vừa dọn bàn) thì chưa có đơn nào.
-                if (table.sessionId == null) return <OrderResponseDto>[];
-                return ApiService.getOrdersBySession(table.sessionId!);
-              }),
-              builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-                final orders = snapshot.data ?? [];
-
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('BÀN ${device.tableCode}', style: AppText.eyebrow()),
-                          const SizedBox(height: 6),
-                          Text('Đơn đã gọi', style: AppText.display(24)),
-                        ],
-                      ),
-                    ),
-                    const Divider(),
-                    Expanded(
-                      child: orders.isEmpty
-                          ? Center(
-                              child: Text('Chưa có đơn nào',
-                                  style: AppText.body(14, color: AppColors.muted)))
-                          : ListView.separated(
-                              controller: scrollController,
-                              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-                              itemCount: orders.length,
-                              separatorBuilder: (_, _) => const Divider(),
-                              itemBuilder: (context, index) {
-                                final order = orders[index];
-                                final isDone = order.items.every((i) => i.itemStatus == 'done');
-                                return Padding(
-                                  padding: const EdgeInsets.symmetric(vertical: 14),
-                                  child: Row(
-                                    children: [
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          children: [
-                                            Text('Đơn #${order.orderId}',
-                                                style: AppText.body(15, weight: FontWeight.w600)),
-                                            const SizedBox(height: 2),
-                                            Text(
-                                              '${order.items.length} món  ·  ${formatVnd(order.totalAmount)}',
-                                              style: AppText.body(13, color: AppColors.muted),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      isDone
-                                          ? const NhanTrangThai('Đã xong',
-                                              fg: AppColors.sage, bg: AppColors.sageSoft)
-                                          : const NhanTrangThai('Đang pha',
-                                              fg: AppColors.brass, bg: AppColors.brassSoft),
-                                    ],
-                                  ),
-                                );
-                              },
-                            ),
-                    ),
-                  ],
-                );
-              },
+      builder: (sheetCtx) => DraggableScrollableSheet(
+        initialChildSize: 0.65,
+        minChildSize: 0.4,
+        maxChildSize: 0.92,
+        expand: false,
+        builder: (_, scroll) => ValueListenableBuilder<List<OrderResponseDto>>(
+          valueListenable: _donHienTai,
+          builder: (_, ds, _) {
+            final dsHienThi = ds.where(_conMonChuaXong).toList();
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('BÀN $maBan', style: AppText.eyebrow()),
+                      const SizedBox(height: 6),
+                      Text('Đơn hiện tại', style: AppText.display(26)),
+                      const SizedBox(height: 4),
+                      Text('Vuốt món sang trái để yêu cầu hủy',
+                          style: AppText.body(12.5, color: AppColors.muted)),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: dsHienThi.isEmpty
+                      ? Center(
+                          child: Text('Không còn món nào đang pha',
+                              style: AppText.body(14, color: AppColors.muted)),
+                        )
+                      : ListView(
+                          controller: scroll,
+                          padding: const EdgeInsets.fromLTRB(24, 8, 24, 28),
+                          children: [for (final o in dsHienThi) ..._khoiDon(o)],
+                        ),
+                ),
+              ],
             );
           },
-        );
-      },
+        ),
+      ),
     );
   }
 
@@ -345,7 +468,8 @@ class _OrderMainScreenState extends State<OrderMainScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _tieuDe(device.tableCode),
-        _thanhDanhMuc(danhMuc),
+        _oTimKiem(),
+        if (_tuKhoa.isEmpty) _thanhDanhMuc(danhMuc),
         const Divider(),
         Expanded(child: _danhSachMon(dangChon)),
       ],
@@ -375,6 +499,102 @@ class _OrderMainScreenState extends State<OrderMainScreen> {
     );
   }
 
+  /// Chạm vào nhãn "BÀN xx" -> chọn bàn khác. Giỏ hàng được giữ nguyên.
+  Future<void> _doiBan() async {
+    final device = context.read<DeviceProvider>();
+    final cart = context.read<CartProvider>();
+
+    List<TableDto> tables;
+    try {
+      tables = await ApiService.getTables();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Không tải được danh sách bàn'),
+        backgroundColor: AppColors.rust,
+      ));
+      return;
+    }
+    if (!mounted) return;
+
+    final daThay = <String>{};
+    tables = tables.where((t) => daThay.add(t.tableCode)).toList();
+
+    final chon = await showModalBottomSheet<TableDto>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.7),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(28, 24, 28, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('ĐỔI BÀN', style: AppText.eyebrow()),
+                    const SizedBox(height: 6),
+                    Text('Chọn bàn phục vụ', style: AppText.display(26)),
+                  ],
+                ),
+              ),
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: tables.length,
+                  separatorBuilder: (_, _) => const Divider(height: 1),
+                  itemBuilder: (_, i) {
+                    final t = tables[i];
+                    final hienTai = t.tableCode == device.tableCode;
+                    return ListTile(
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 28),
+                      title: Text(t.tableName, style: AppText.body(15, weight: FontWeight.w500)),
+                      subtitle: Text(t.tableCode, style: AppText.body(13, color: AppColors.muted)),
+                      trailing: hienTai ? const Icon(Icons.check, color: AppColors.brass) : null,
+                      onTap: () => Navigator.pop(ctx, t),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (chon == null || chon.tableCode == device.tableCode || !mounted) return;
+
+    if (cart.itemCount > 0) {
+      final tongMon = cart.items.values.fold<int>(0, (s, e) => s + e.quantity);
+      final dongY = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Chuyển sang bàn khác?'),
+          content: Text(
+            'Giỏ hàng đang có $tongMon món. Giỏ sẽ được giữ lại và tính cho ${chon.tableName}.',
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Huỷ')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Chuyển bàn')),
+          ],
+        ),
+      );
+      if (dongY != true || !mounted) return;
+    }
+
+    await device.setTable(chon.tableCode);
+    _choHuy.clear();
+    _donHienTai.value = [];
+    _capNhatDonHienTai();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Đã chuyển sang ${chon.tableName}')),
+    );
+  }
+
   Widget _tieuDe(String tableCode) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 20, 20, 12),
@@ -385,19 +605,40 @@ class _OrderMainScreenState extends State<OrderMainScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('BÀN ${tableCode.isEmpty ? '—' : tableCode}', style: AppText.eyebrow()),
+                InkWell(
+                  onTap: _doiBan,
+                  borderRadius: BorderRadius.circular(6),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text('BÀN ${tableCode.isEmpty ? '—' : tableCode}', style: AppText.eyebrow()),
+                        const SizedBox(width: 4),
+                        const Icon(Icons.swap_horiz, size: 16, color: AppColors.brass),
+                      ],
+                    ),
+                  ),
+                ),
                 const SizedBox(height: 6),
                 Text('Thực đơn', style: AppText.display(32)),
               ],
             ),
           ),
+          // Chỉ hiện khi bàn đang có món chưa xong
+          ValueListenableBuilder<List<OrderResponseDto>>(
+            valueListenable: _donHienTai,
+            builder: (_, ds, _) => ds.any(_conMonChuaXong)
+                ? NutIcon(
+                    icon: Icons.receipt_long_outlined,
+                    tooltip: 'Đơn hiện tại',
+                    onPressed: _moDonHienTai,
+                  )
+                : const SizedBox.shrink(),
+          ),
+          // Lịch sử thanh toán lưu trong SQLite trên máy này
           NutIcon(
             icon: Icons.history,
-            tooltip: 'Đơn đã gọi của bàn',
-            onPressed: _showHistoryBottomSheet,
-          ),
-          NutIcon(
-            icon: Icons.receipt_long_outlined,
             tooltip: 'Lịch sử thanh toán trên máy',
             onPressed: () => Navigator.push(
               context,
@@ -406,6 +647,31 @@ class _OrderMainScreenState extends State<OrderMainScreen> {
           ),
           const DoiVaiTroButton(),
         ],
+      ),
+    );
+  }
+
+  /// Ô tìm món: không phân biệt dấu, tìm trong mọi danh mục.
+  Widget _oTimKiem() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+      child: TextField(
+        controller: _timCtrl,
+        onChanged: (v) => setState(() => _tuKhoa = v.trim()),
+        textInputAction: TextInputAction.search,
+        decoration: InputDecoration(
+          hintText: 'Tìm món…',
+          prefixIcon: const Icon(Icons.search, size: 20, color: AppColors.muted),
+          suffixIcon: _tuKhoa.isEmpty
+              ? null
+              : IconButton(
+                  icon: const Icon(Icons.close, size: 18, color: AppColors.muted),
+                  onPressed: () {
+                    _timCtrl.clear();
+                    setState(() => _tuKhoa = '');
+                  },
+                ),
+        ),
       ),
     );
   }
@@ -457,14 +723,24 @@ class _OrderMainScreenState extends State<OrderMainScreen> {
       );
     }
 
+    final tim = _boDau(_tuKhoa);
+    final dangTim = tim.isNotEmpty;
+
     // Nhóm món theo danh mục để hiển thị như một tờ thực đơn
     final nhom = <String, List<MenuItem>>{};
     for (final m in _menuItems) {
-      if (dangChon != _tatCa && m.categoryName != dangChon) continue;
+      if (dangTim) {
+        if (!_boDau(m.name).contains(tim)) continue;
+      } else if (dangChon != _tatCa && m.categoryName != dangChon) {
+        continue;
+      }
       nhom.putIfAbsent(m.categoryName, () => []).add(m);
     }
     if (nhom.isEmpty) {
-      return _trangThaiTrong('Chưa có món nào', 'Danh mục này hiện đang trống.');
+      return _trangThaiTrong(
+        dangTim ? 'Không tìm thấy món' : 'Chưa có món nào',
+        dangTim ? 'Thử một từ khoá khác.' : 'Danh mục này hiện đang trống.',
+      );
     }
 
     return Consumer<CartProvider>(
@@ -473,10 +749,11 @@ class _OrderMainScreenState extends State<OrderMainScreen> {
         onRefresh: () => _fetchMenu(),
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
           children: [
             for (final entry in nhom.entries) ...[
-              if (dangChon == _tatCa)
+              if (dangChon == _tatCa || dangTim)
                 Padding(
                   padding: const EdgeInsets.only(top: 24, bottom: 4),
                   child: Text(entry.key, style: AppText.display(20, color: AppColors.roast)),
@@ -493,62 +770,70 @@ class _OrderMainScreenState extends State<OrderMainScreen> {
   }
 
   Widget _dongMon(MenuItem item, CartProvider cart) {
-    final soLuong = cart.items[item.menuItemId]?.quantity ?? 0;
+    final soLuong = cart.quantityOf(item.menuItemId);
     final moTa = item.description.trim();
+    final hetHang = item.stockQty <= 0;
 
     return InkWell(
-      onTap: () => _showItemDetails(item, cart),
+      onTap: hetHang ? null : () => _showItemDetails(item, cart),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 16),
         child: Row(
           children: [
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(item.name, style: AppText.body(16, weight: FontWeight.w500)),
-                  if (moTa.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      moTa,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppText.body(13, color: AppColors.muted, height: 1.4),
-                    ),
+              child: Opacity(
+                opacity: hetHang ? 0.45 : 1,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(item.name, style: AppText.body(16, weight: FontWeight.w500)),
+                    if (moTa.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        moTa,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.body(13, color: AppColors.muted, height: 1.4),
+                      ),
+                    ],
+                    const SizedBox(height: 8),
+                    Text(formatVnd(item.price), style: AppText.price(14.5, color: AppColors.roast)),
                   ],
-                  const SizedBox(height: 8),
-                  Text(formatVnd(item.price), style: AppText.price(14.5, color: AppColors.roast)),
-                ],
+                ),
               ),
             ),
             const SizedBox(width: 16),
-            // Nút thêm nhanh: trống = viền mảnh; đã có trong giỏ = hiện số lượng
-            InkWell(
-              customBorder: const CircleBorder(),
-              onTap: () {
-                cart.addItem(item);
-                ScaffoldMessenger.of(context)
-                  ..hideCurrentSnackBar()
-                  ..showSnackBar(SnackBar(
-                    content: Text('Đã thêm ${item.name}'),
-                    duration: const Duration(milliseconds: 1200),
-                  ));
-              },
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 180),
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: soLuong > 0 ? AppColors.espresso : Colors.transparent,
-                  border: Border.all(color: soLuong > 0 ? AppColors.espresso : AppColors.line),
+            if (hetHang)
+              const NhanTrangThai('Hết hàng', fg: AppColors.rust, bg: AppColors.rustSoft)
+            else
+              // Nút thêm nhanh: trống = viền mảnh; đã có trong giỏ = hiện số lượng
+              InkWell(
+                customBorder: const CircleBorder(),
+                onTap: () {
+                  cart.addItem(item);
+                  ScaffoldMessenger.of(context)
+                    ..hideCurrentSnackBar()
+                    ..showSnackBar(SnackBar(
+                      content: Text('Đã thêm ${item.name}'),
+                      duration: const Duration(milliseconds: 1200),
+                    ));
+                },
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: soLuong > 0 ? AppColors.espresso : Colors.transparent,
+                    border: Border.all(color: soLuong > 0 ? AppColors.espresso : AppColors.line),
+                  ),
+                  alignment: Alignment.center,
+                  child: soLuong > 0
+                      ? Text('$soLuong',
+                          style: AppText.body(14, color: AppColors.cream, weight: FontWeight.w600))
+                      : const Icon(Icons.add, size: 18, color: AppColors.roast),
                 ),
-                alignment: Alignment.center,
-                child: soLuong > 0
-                    ? Text('$soLuong', style: AppText.body(14, color: AppColors.cream, weight: FontWeight.w600))
-                    : const Icon(Icons.add, size: 18, color: AppColors.roast),
               ),
-            ),
           ],
         ),
       ),
@@ -594,12 +879,21 @@ class _OrderMainScreenState extends State<OrderMainScreen> {
                       height: 14,
                       color: AppColors.roast,
                     ),
-                    Text(formatVnd(cart.totalAmount),
-                        style: AppText.price(16, color: AppColors.cream)),
-                    const Spacer(),
-                    Text('Xem giỏ hàng', style: AppText.body(14, color: AppColors.cream, weight: FontWeight.w500)),
-                    const SizedBox(width: 8),
-                    const Icon(Icons.arrow_forward, size: 18, color: AppColors.cream),
+                    Expanded(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(formatVnd(cart.totalAmount),
+                            style: AppText.price(16, color: AppColors.cream)),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    const Icon(
+                      Icons.shopping_bag_outlined,
+                      size: 22,
+                      color: AppColors.cream,
+                      semanticLabel: 'Xem giỏ hàng',
+                    ),
                   ],
                 ),
               ),
@@ -689,17 +983,19 @@ class _OrderMainScreenState extends State<OrderMainScreen> {
                 if (it.note != null && it.note!.isNotEmpty) ...[
                   const SizedBox(height: 3),
                   Text(it.note!,
-                      style: AppText.body(12.5, color: AppColors.muted).copyWith(fontStyle: FontStyle.italic)),
+                      style: AppText.body(12.5, color: AppColors.muted)
+                          .copyWith(fontStyle: FontStyle.italic)),
                 ],
                 const SizedBox(height: 6),
-                Text(formatVnd(it.price * it.quantity), style: AppText.price(13.5, color: AppColors.roast)),
+                Text(formatVnd(it.price * it.quantity),
+                    style: AppText.price(13.5, color: AppColors.roast)),
               ],
             ),
           ),
           _BoDem(
             soLuong: it.quantity,
-            onGiam: () => cart.updateQuantity(it.menuItemId, it.quantity - 1),
-            onTang: () => cart.updateQuantity(it.menuItemId, it.quantity + 1),
+            onGiam: () => cart.updateQuantity(it.lineKey, it.quantity - 1),
+            onTang: () => cart.updateQuantity(it.lineKey, it.quantity + 1),
           ),
         ],
       ),
@@ -742,6 +1038,28 @@ class _OrderMainScreenState extends State<OrderMainScreen> {
       return;
     }
 
+    // Kiểm tra tồn trước khi thu tiền: tránh khách trả tiền xong mới bị báo hết món.
+    // Cộng số phần của mọi dòng cùng một món (khác ghi chú) trước khi so với tồn.
+    final can = <int, int>{};
+    for (final it in cart.items.values) {
+      can[it.menuItemId] = (can[it.menuItemId] ?? 0) + it.quantity;
+    }
+    for (final e in can.entries) {
+      final mon = _menuItems.where((m) => m.menuItemId == e.key);
+      if (mon.isEmpty) continue;
+      final con = mon.first.stockQty;
+      if (con < e.value) {
+        if (laSheet) Navigator.pop(context);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(con <= 0
+              ? '${mon.first.name} đã hết hàng, vui lòng bỏ khỏi giỏ.'
+              : '${mon.first.name} chỉ còn $con phần, vui lòng giảm số lượng.'),
+          backgroundColor: AppColors.rust,
+        ));
+        return;
+      }
+    }
+
     if (laSheet) Navigator.pop(context); // đóng giỏ hàng trước khi mở thanh toán
 
     final result = await showDialog(
@@ -765,7 +1083,8 @@ class _OrderMainScreenState extends State<OrderMainScreen> {
       builder: (context) {
         return StatefulBuilder(
           builder: (context, setSheet) {
-            return Padding(
+            // Cuộn được để bàn phím bật lên không bị tràn khung
+            return SingleChildScrollView(
               padding: EdgeInsets.fromLTRB(28, 0, 28, MediaQuery.of(context).viewInsets.bottom + 28),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -816,6 +1135,147 @@ class _OrderMainScreenState extends State<OrderMainScreen> {
           },
         );
       },
+    );
+  }
+}
+
+/// Một món trong "Đơn hiện tại". Vuốt sang trái: phần trạng thái + giá đổi thành
+/// nút "Yêu cầu hủy"; vuốt sang phải để quay lại.
+class _DongMonHuy extends StatefulWidget {
+  const _DongMonHuy({super.key, required this.it, required this.onYeuCauHuy});
+
+  final OrderItem it;
+  final VoidCallback onYeuCauHuy;
+
+  @override
+  State<_DongMonHuy> createState() => _DongMonHuyState();
+}
+
+class _DongMonHuyState extends State<_DongMonHuy> {
+  bool _mo = false;
+
+  OrderItem get _it => widget.it;
+  bool get _daXong => _it.itemStatus == 'done';
+  bool get _daHuy => _it.itemStatus == 'cancelled';
+
+  /// Chỉ món đang chờ và chưa từng gửi yêu cầu mới vuốt để hủy được.
+  bool get _choPhepHuy => !_daXong && !_daHuy && _it.cancelStatus == null;
+
+  @override
+  Widget build(BuildContext context) {
+    final mo = _mo && _choPhepHuy;
+    final coGhiChu = _it.note != null && _it.note!.trim().isNotEmpty;
+    final tenStyle = AppText.body(15, color: _daHuy ? AppColors.muted : AppColors.espresso)
+        .copyWith(decoration: _daHuy ? TextDecoration.lineThrough : null);
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onHorizontalDragEnd: _choPhepHuy
+          ? (d) {
+              final v = d.primaryVelocity ?? 0;
+              if (v < -200) setState(() => _mo = true);
+              if (v > 200) setState(() => _mo = false);
+            }
+          : null,
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 60),
+        alignment: Alignment.centerLeft,
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('${_it.quantity} × ${_it.name}', style: tenStyle),
+                  if (coGhiChu) ...[
+                    const SizedBox(height: 2),
+                    Text(_it.note!.trim(),
+                        style: AppText.body(12.5, color: AppColors.muted)
+                            .copyWith(fontStyle: FontStyle.italic)),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 180),
+              layoutBuilder: (current, previous) => Stack(
+                alignment: Alignment.centerRight,
+                children: [...previous, if (current != null) current],
+              ),
+              transitionBuilder: (child, anim) => FadeTransition(
+                opacity: anim,
+                child: SlideTransition(
+                  position: Tween<Offset>(begin: const Offset(0.2, 0), end: Offset.zero).animate(anim),
+                  child: child,
+                ),
+              ),
+              child: mo ? _nutHuy() : _trangThaiVaGia(),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _nutHuy() {
+    return InkWell(
+      key: const ValueKey('huy'),
+      borderRadius: BorderRadius.circular(10),
+      onTap: () {
+        setState(() => _mo = false);
+        widget.onYeuCauHuy();
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: AppColors.rustSoft,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: AppColors.rust.withValues(alpha: 0.35)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.delete_outline, size: 18, color: AppColors.rust),
+            const SizedBox(width: 6),
+            Text('Yêu cầu hủy',
+                style: AppText.body(13.5, color: AppColors.rust, weight: FontWeight.w600)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _trangThaiVaGia() {
+    Widget nhan;
+    if (_daXong) {
+      nhan = const Icon(Icons.check, size: 18, color: AppColors.sage);
+    } else if (_daHuy) {
+      nhan = Text('Đã hủy', style: AppText.body(12.5, color: AppColors.muted));
+    } else if (_it.cancelStatus == 'requested') {
+      nhan = Text('Chờ quầy duyệt',
+          style: AppText.body(12.5, color: AppColors.brass, weight: FontWeight.w500));
+    } else if (_it.cancelStatus == 'rejected') {
+      nhan = Text('Quầy từ chối hủy',
+          style: AppText.body(12.5, color: AppColors.rust, weight: FontWeight.w500));
+    } else {
+      nhan = Text('Đang pha', style: AppText.body(12.5, color: AppColors.brass));
+    }
+
+    return Row(
+      key: const ValueKey('tt'),
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        nhan,
+        const SizedBox(width: 12),
+        Text(
+          formatVnd(_it.price * _it.quantity),
+          style: AppText.price(13.5, color: _daHuy ? AppColors.muted : AppColors.roast)
+              .copyWith(decoration: _daHuy ? TextDecoration.lineThrough : null),
+        ),
+      ],
     );
   }
 }
