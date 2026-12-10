@@ -33,7 +33,7 @@ public class TableSessionsController : ControllerBase
         {
             TableId = dto.TableId,
             Status = "open",
-            OpenedAt = DateTime.UtcNow
+            OpenedAt = DateTime.Now
         };
 
         _context.TableSessions.Add(newSession);
@@ -67,7 +67,7 @@ public class TableSessionsController : ControllerBase
         }
 
         session.Status = "closed";
-        session.ClosedAt = DateTime.UtcNow;
+        session.ClosedAt = DateTime.Now;
 
         await _context.SaveChangesAsync();
 

@@ -38,7 +38,7 @@ namespace DoAnFlutterAPI.Controllers
                     TransType = dto.TransType.ToLower(),
                     Amount = dto.Amount,
                     Reason = dto.Reason,
-                    CreatedAt = DateTime.UtcNow
+                    CreatedAt = DateTime.Now
                 };
 
                 if (stockTransaction.TransType == "in")

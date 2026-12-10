@@ -38,7 +38,7 @@ namespace DoAnFlutterAPI.Controllers
                     Amount = dto.Amount,
                     Method = dto.Method,
                     Status = dto.Status,
-                    PaidAt = DateTime.UtcNow
+                    PaidAt = DateTime.Now
                 };
 
                 order.Status = "paid";
