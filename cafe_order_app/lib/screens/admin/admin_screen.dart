@@ -16,7 +16,7 @@ class AdminScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 3,
+      length: 4,
       child: Scaffold(
         body: SafeArea(
           child: Column(
@@ -48,13 +48,14 @@ class AdminScreen extends StatelessWidget {
                 labelPadding: EdgeInsets.symmetric(horizontal: 12),
                 tabs: [
                   Tab(text: 'Doanh thu'),
+                  Tab(text: 'Bàn'),
                   Tab(text: 'Thực đơn'),
                   Tab(text: 'Kho nguyên liệu'),
                 ],
               ),
               const Expanded(
                 child: TabBarView(
-                  children: [RevenueTab(), MenuManagementTab(), InventoryTab()],
+                  children: [RevenueTab(), TablesTab(), MenuManagementTab(), InventoryTab()],
                 ),
               ),
             ],
@@ -229,16 +230,78 @@ class MenuManagementTab extends StatefulWidget {
 class _MenuManagementTabState extends State<MenuManagementTab> {
   List<Map<String, dynamic>> _danhMuc = [];
 
+  /// Cả món đang bán lẫn món đã ngừng bán (MenuProvider chỉ giữ món đang bán
+  /// cho màn gọi món, nên màn quản lý tự tải danh sách đầy đủ).
+  List<MenuItem> _tatCaMon = [];
+  bool _isLoading = true;
+
   @override
   void initState() {
     super.initState();
     ApiService.getCategories().then((ds) {
       if (mounted) setState(() => _danhMuc = ds);
     }).catchError((_) {});
+    _taiMon();
+  }
+
+  Future<void> _taiMon() async {
+    try {
+      final ds = await ApiService.getMenuItems(tatCa: true);
+      if (mounted) {
+        setState(() {
+          _tatCaMon = ds;
+          _isLoading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  /// Sau khi thêm/sửa/ngừng bán: tải lại danh sách quản lý và thực đơn của màn gọi món.
+  Future<void> _lamMoi() async {
+    await Future.wait([
+      _taiMon(),
+      Provider.of<MenuProvider>(context, listen: false).fetchMenu(),
+    ]);
+  }
+
+  Map<String, dynamic> _duLieuMon(MenuItem item, {required bool dangBan, int? tonKho}) => {
+        'name': item.name,
+        'description': item.description,
+        'price': item.price,
+        'imageUrl': item.imageUrl ?? '',
+        'categoryId': item.categoryId,
+        'isAvailable': dangBan,
+        'stockQty': tonKho ?? item.stockQty,
+        'sortOrder': 0,
+      };
+
+  Future<void> _banLai(MenuItem item) async {
+    // Món tự ẩn vì hết số lượng (StockQty = 0) thì bán lại với 100 phần,
+    // nếu không backend sẽ lại ẩn món ngay đơn tiếp theo.
+    final tonKho = item.stockQty > 0 ? item.stockQty : 100;
+    try {
+      await ApiService.updateMenuItem(item.menuItemId, _duLieuMon(item, dangBan: true, tonKho: tonKho));
+      await _lamMoi();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Đã mở bán lại ${item.name}')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Không thực hiện được: $e'), backgroundColor: AppColors.rust),
+        );
+      }
+    }
   }
 
   void _showItemForm([MenuItem? item]) {
-    final menuProvider = Provider.of<MenuProvider>(context, listen: false);
+    final stockController = TextEditingController(
+      text: '${item == null || item.stockQty <= 0 ? 100 : item.stockQty}',
+    );
     final nameController = TextEditingController(text: item?.name ?? '');
     final descController = TextEditingController(text: item?.description ?? '');
     final priceController = TextEditingController(
@@ -303,6 +366,15 @@ class _MenuManagementTabState extends State<MenuManagementTab> {
                 ),
                 const SizedBox(height: 12),
                 TextField(
+                  controller: stockController,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Số phần còn bán được',
+                    helperText: 'Về 0 thì món tự ẩn khỏi thực đơn',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
                   controller: imgController,
                   decoration: const InputDecoration(labelText: 'Đường dẫn ảnh (không bắt buộc)'),
                 ),
@@ -332,19 +404,18 @@ class _MenuManagementTabState extends State<MenuManagementTab> {
                       'imageUrl': imgController.text.trim(),
                       'categoryId': categoryId,
                       'isAvailable': isAvailable,
-                      'stockQty': 100,
+                      'stockQty': int.tryParse(stockController.text.trim()) ?? 100,
                       'sortOrder': 0,
                     };
 
                     try {
                       if (item == null) {
                         await ApiService.createMenuItem(data);
-                        menuProvider.fetchMenu();
                       } else {
                         await ApiService.updateMenuItem(item.menuItemId, data);
-                        menuProvider.updateItemLocally(item.menuItemId, data);
                       }
                       if (context.mounted) Navigator.pop(context);
+                      await _lamMoi();
                     } catch (e) {
                       if (context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -364,12 +435,13 @@ class _MenuManagementTabState extends State<MenuManagementTab> {
     );
   }
 
-  Future<void> _ngungBan(MenuItem item, MenuProvider menuProvider) async {
+  Future<void> _ngungBan(MenuItem item) async {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Ngừng bán món này?'),
-        content: Text('“${item.name}” sẽ được ẩn khỏi thực đơn. Các hoá đơn cũ vẫn giữ nguyên.'),
+        content: Text('“${item.name}” sẽ được ẩn khỏi thực đơn. '
+            'Có thể bấm "Bán lại" để mở bán trở lại. Các hoá đơn cũ vẫn giữ nguyên.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Huỷ')),
           FilledButton(
@@ -384,7 +456,7 @@ class _MenuManagementTabState extends State<MenuManagementTab> {
 
     try {
       await ApiService.deleteMenuItem(item.menuItemId);
-      menuProvider.removeItemLocally(item.menuItemId);
+      await _lamMoi();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Đã ngừng bán ${item.name}')),
@@ -401,72 +473,246 @@ class _MenuManagementTabState extends State<MenuManagementTab> {
 
   @override
   Widget build(BuildContext context) {
-    return Consumer<MenuProvider>(
-      builder: (context, menuProvider, _) {
-        final items = menuProvider.items;
-        if (menuProvider.isLoading && items.isEmpty) {
-          return const Center(child: CircularProgressIndicator());
-        }
+    if (_isLoading && _tatCaMon.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
 
-        return RefreshIndicator(
-          color: AppColors.brass,
-          onRefresh: () => menuProvider.fetchMenu(),
-          child: ListView.separated(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
-            itemCount: items.length + 1,
-            separatorBuilder: (_, i) => i == 0 ? const SizedBox(height: 8) : const Divider(),
-            itemBuilder: (context, index) {
-              if (index == 0) {
-                return Row(
-                  children: [
-                    Expanded(
-                      child: Text('${items.length} món đang bán',
-                          style: AppText.body(14, color: AppColors.muted)),
+    // Món đang bán lên trước, món đã ngừng bán xuống cuối.
+    final items = [
+      ..._tatCaMon.where((m) => m.isAvailable),
+      ..._tatCaMon.where((m) => !m.isAvailable),
+    ];
+    final soDangBan = _tatCaMon.where((m) => m.isAvailable).length;
+    final soNgungBan = _tatCaMon.length - soDangBan;
+
+    return RefreshIndicator(
+      color: AppColors.brass,
+      onRefresh: _lamMoi,
+      child: ListView.separated(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+        itemCount: items.length + 1,
+        separatorBuilder: (_, i) => i == 0 ? const SizedBox(height: 8) : const Divider(),
+        itemBuilder: (context, index) {
+          if (index == 0) {
+            return Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    soNgungBan == 0
+                        ? '$soDangBan món đang bán'
+                        : '$soDangBan món đang bán · $soNgungBan ngừng bán',
+                    style: AppText.body(14, color: AppColors.muted),
+                  ),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => _showItemForm(),
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('Thêm món'),
+                ),
+              ],
+            );
+          }
+          final item = items[index - 1];
+          final dangBan = item.isAvailable;
+          return Opacity(
+            opacity: dangBan ? 1 : 0.55,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(item.name, style: AppText.body(15, weight: FontWeight.w500)),
+                        const SizedBox(height: 3),
+                        Text(
+                          dangBan
+                              ? '${item.categoryName}  ·  ${formatVnd(item.price)}  ·  còn ${item.stockQty} phần'
+                              : '${item.categoryName}  ·  ${formatVnd(item.price)}  ·  '
+                                  '${item.stockQty <= 0 ? 'hết hàng' : 'đã ngừng bán'}',
+                          style: AppText.body(13, color: AppColors.muted),
+                        ),
+                      ],
                     ),
-                    OutlinedButton.icon(
-                      onPressed: () => _showItemForm(),
-                      icon: const Icon(Icons.add, size: 18),
-                      label: const Text('Thêm món'),
-                    ),
-                  ],
-                );
-              }
-              final item = items[index - 1];
-              return Padding(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(item.name, style: AppText.body(15, weight: FontWeight.w500)),
-                          const SizedBox(height: 3),
-                          Text(
-                            '${item.categoryName}  ·  ${formatVnd(item.price)}',
-                            style: AppText.body(13, color: AppColors.muted),
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Sửa',
-                      icon: const Icon(Icons.edit_outlined, size: 20, color: AppColors.roast),
-                      onPressed: () => _showItemForm(item),
-                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Sửa',
+                    icon: const Icon(Icons.edit_outlined, size: 20, color: AppColors.roast),
+                    onPressed: () => _showItemForm(item),
+                  ),
+                  if (dangBan)
                     IconButton(
                       tooltip: 'Ngừng bán',
                       icon: const Icon(Icons.remove_circle_outline, size: 20, color: AppColors.muted),
-                      onPressed: () => _ngungBan(item, menuProvider),
+                      onPressed: () => _ngungBan(item),
+                    )
+                  else
+                    TextButton(
+                      onPressed: () => _banLai(item),
+                      child: const Text('Bán lại'),
                     ),
-                  ],
-                ),
-              );
-            },
-          ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/* ================================================================ BÀN */
+
+/// Danh sách bàn: bàn nào đang có khách, đã gọi bao nhiêu đơn, bao nhiêu tiền.
+/// Khách về thì bấm "Dọn bàn" để kết thúc phiên; lần gọi món sau sẽ mở phiên mới
+/// nên mục "Đơn đã gọi" ở máy tính bảng của bàn không còn hiện đơn của khách cũ.
+class TablesTab extends StatefulWidget {
+  const TablesTab({super.key});
+
+  @override
+  State<TablesTab> createState() => _TablesTabState();
+}
+
+class _TablesTabState extends State<TablesTab> {
+  List<TableDto> _tables = [];
+  bool _isLoading = true;
+  String? _loi;
+
+  @override
+  void initState() {
+    super.initState();
+    _taiDanhSach();
+  }
+
+  Future<void> _taiDanhSach() async {
+    setState(() {
+      _isLoading = true;
+      _loi = null;
+    });
+    try {
+      final data = await ApiService.getTables();
+      if (!mounted) return;
+      setState(() {
+        _tables = data;
+        _isLoading = false;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _loi = 'Không tải được danh sách bàn';
+          _isLoading = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _donBan(TableDto table) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Dọn bàn ${table.tableCode}?'),
+        content: Text(
+          'Kết thúc phiên hiện tại của bàn ${table.tableCode} '
+          '(${table.totalOrders} đơn · ${formatVnd(table.totalSpent)}).\n'
+          'Khách tiếp theo gọi món sẽ được mở phiên mới.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Huỷ')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Dọn bàn')),
+        ],
+      ),
+    );
+    if (confirm != true || table.sessionId == null) return;
+
+    try {
+      await ApiService.closeSession(table.sessionId!);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Đã dọn bàn ${table.tableCode}')),
+      );
+      _taiDanhSach();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Không thực hiện được: $e'), backgroundColor: AppColors.rust),
         );
-      },
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_isLoading && _tables.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    final soBanCoKhach = _tables.where((t) => t.dangCoKhach).length;
+
+    return RefreshIndicator(
+      color: AppColors.brass,
+      onRefresh: _taiDanhSach,
+      child: ListView.separated(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+        itemCount: _tables.length + 1,
+        separatorBuilder: (_, i) => i == 0 ? const SizedBox(height: 8) : const Divider(),
+        itemBuilder: (context, index) {
+          if (index == 0) {
+            return Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _loi ?? '$soBanCoKhach/${_tables.length} bàn đang có khách',
+                    style: AppText.body(14, color: _loi == null ? AppColors.muted : AppColors.rust),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Tải lại',
+                  icon: const Icon(Icons.refresh, size: 20, color: AppColors.roast),
+                  onPressed: _taiDanhSach,
+                ),
+              ],
+            );
+          }
+          final table = _tables[index - 1];
+          final gioVao = table.sessionStart == null
+              ? ''
+              : '  ·  vào lúc ${DateFormat('HH:mm').format(table.sessionStart!.toLocal())}';
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(table.tableName.isEmpty ? 'Bàn ${table.tableCode}' : '${table.tableName} (${table.tableCode})',
+                          style: AppText.body(15, weight: FontWeight.w500)),
+                      const SizedBox(height: 3),
+                      Text(
+                        table.dangCoKhach
+                            ? '${table.totalOrders} đơn  ·  ${formatVnd(table.totalSpent)}$gioVao'
+                            : 'Bàn trống',
+                        style: AppText.body(13, color: AppColors.muted),
+                      ),
+                    ],
+                  ),
+                ),
+                if (table.dangCoKhach)
+                  OutlinedButton.icon(
+                    onPressed: () => _donBan(table),
+                    icon: const Icon(Icons.cleaning_services_outlined, size: 18),
+                    label: const Text('Dọn bàn'),
+                  )
+                else
+                  const NhanTrangThai('Trống', fg: AppColors.sage, bg: AppColors.sageSoft),
+              ],
+            ),
+          );
+        },
+      ),
     );
   }
 }

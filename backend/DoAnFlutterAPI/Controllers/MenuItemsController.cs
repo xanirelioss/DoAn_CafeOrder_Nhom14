@@ -16,17 +16,15 @@ namespace DoAnFlutterAPI.Controllers
             _context = context;
         }
 
+        // GET /api/menuitems             -> chỉ món đang bán (màn gọi món)
+        // GET /api/menuitems?tatCa=true  -> cả món đã ngừng bán (màn quản lý, để bật bán lại)
         [HttpGet]
-        public async Task<ActionResult<ApiResponse<IEnumerable<MenuItemDto>>>> GetMenuItems()
+        public async Task<ActionResult<ApiResponse<IEnumerable<MenuItemDto>>>> GetMenuItems([FromQuery] bool tatCa = false)
         {
-            Console.WriteLine("--- API: GetMenuItems called ---");
-
-            var allItemsCount = await _context.MenuItems.CountAsync();
-            Console.WriteLine($"Total items in DB: {allItemsCount}");
-
             var items = await _context.MenuItems
-                .Where(m => m.IsAvailable) // Chỉ lấy các món đang kinh doanh (chưa bị xóa)
+                .Where(m => tatCa || m.IsAvailable)
                 .Include(m => m.Category)
+                .OrderBy(m => m.SortOrder).ThenBy(m => m.MenuItemId)
                 .Select(m => new MenuItemDto
                 {
                     MenuItemId = m.MenuItemId,
@@ -41,13 +39,6 @@ namespace DoAnFlutterAPI.Controllers
                     CategoryName = m.Category.Name
                 })
                 .ToListAsync();
-
-            Console.WriteLine($"Items returned after filter (IsAvailable=true): {items.Count}");
-            foreach (var item in items)
-            {
-                Console.WriteLine($"- ID: {item.MenuItemId}, Name: {item.Name}, Available: {item.IsAvailable}");
-            }
-            Console.WriteLine("-------------------------------");
 
             return Ok(new ApiResponse<IEnumerable<MenuItemDto>>
             {
@@ -165,7 +156,7 @@ namespace DoAnFlutterAPI.Controllers
         {
             var item = await _context.MenuItems.FindAsync(id);
 
-            if (item == null || !item.IsAvailable)
+            if (item == null) // cho sửa cả món đã ngừng bán để bật bán lại
             {
                 return NotFound(new ApiResponse<MenuItemDto>
                 {

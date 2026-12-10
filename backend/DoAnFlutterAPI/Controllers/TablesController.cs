@@ -23,19 +23,30 @@ public class TablesController : ControllerBase
     public async Task<ActionResult<ApiResponse<IEnumerable<TableStatusDto>>>> GetTables()
     {
         var tables = await _context.VwTableStatuses.ToListAsync();
-        var dtos = tables.Select(t => new TableStatusDto
-        {
-            TableId = t.TableId,
-            TableCode = t.TableCode,
-            TableName = t.TableName,
-            Floor = t.Floor,
-            Capacity = t.Capacity,
-            Status = t.Status,
-            SessionId = t.SessionId,
-            SessionStart = t.SessionStart,
-            TotalOrders = t.TotalOrders,
-            TotalSpent = t.TotalSpent
-        }).ToList();
+        // Gộp theo bàn: view bản cũ (GROUP BY cả OrderId) trả mỗi đơn một dòng.
+        // Gộp ở đây thì DB chưa chạy lại script vẫn ra đúng 1 dòng/bàn.
+        var dtos = tables
+            .GroupBy(t => t.TableId)
+            .Select(g =>
+            {
+                var t = g.First();
+                var totalOrders = g.Sum(x => x.TotalOrders);
+                return new TableStatusDto
+                {
+                    TableId = t.TableId,
+                    TableCode = t.TableCode,
+                    TableName = t.TableName,
+                    Floor = t.Floor,
+                    Capacity = t.Capacity,
+                    Status = t.SessionId == null ? "empty" : (totalOrders > 0 ? "ordering" : "seated"),
+                    SessionId = t.SessionId,
+                    SessionStart = t.SessionStart,
+                    TotalOrders = totalOrders,
+                    TotalSpent = g.Sum(x => x.TotalSpent)
+                };
+            })
+            .OrderBy(t => t.TableId)
+            .ToList();
 
         return Ok(new ApiResponse<IEnumerable<TableStatusDto>> { Data = dtos });
     }

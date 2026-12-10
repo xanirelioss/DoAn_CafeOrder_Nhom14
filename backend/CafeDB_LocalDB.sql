@@ -1130,7 +1130,7 @@ SELECT
     t.Capacity,
     CASE
         WHEN ts.SessionId IS NULL THEN N'empty'
-        WHEN o.OrderId IS NOT NULL THEN N'ordering'
+        WHEN COUNT(o.OrderId) > 0 THEN N'ordering'
         ELSE N'seated'
     END AS Status,
     ts.SessionId,
@@ -1141,7 +1141,7 @@ FROM Tables t
 LEFT JOIN TableSessions ts  ON ts.TableId = t.TableId AND ts.Status = N'open'
 LEFT JOIN Orders o          ON o.SessionId = ts.SessionId
 GROUP BY t.TableId, t.TableCode, t.TableName, t.Floor, t.Capacity,
-         ts.SessionId, ts.OpenedAt, o.OrderId;
+         ts.SessionId, ts.OpenedAt;  -- không group theo OrderId, nếu không mỗi đơn thành 1 dòng
 GO
 
 -- View: hàng đợi bếp đầy đủ thông tin

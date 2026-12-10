@@ -11,17 +11,35 @@ class TableDto {
   final String tableCode;
   final String tableName;
 
+  /// Phiên đang mở của bàn (null = bàn trống, chưa có khách).
+  final int? sessionId;
+  final DateTime? sessionStart;
+  final int totalOrders;
+  final double totalSpent;
+
   TableDto({
     required this.tableId,
     required this.tableCode,
     required this.tableName,
+    this.sessionId,
+    this.sessionStart,
+    this.totalOrders = 0,
+    this.totalSpent = 0,
   });
+
+  bool get dangCoKhach => sessionId != null;
 
   factory TableDto.fromJson(Map<String, dynamic> json) {
     return TableDto(
       tableId: json['tableId'] ?? 0,
       tableCode: json['tableCode'] ?? '',
       tableName: json['tableName'] ?? '',
+      sessionId: json['sessionId'],
+      sessionStart: json['sessionStart'] == null
+          ? null
+          : DateTime.tryParse(json['sessionStart']),
+      totalOrders: json['totalOrders'] ?? 0,
+      totalSpent: (json['totalSpent'] as num? ?? 0).toDouble(),
     );
   }
 }
@@ -71,10 +89,11 @@ class ApiService {
   );
   static const Duration timeoutDuration = Duration(seconds: 10);
 
-  static Future<List<MenuItem>> getMenuItems() async {
+  /// [tatCa] = true: lấy cả món đã ngừng bán (dùng ở màn Quản lý).
+  static Future<List<MenuItem>> getMenuItems({bool tatCa = false}) async {
     try {
       final response = await http
-          .get(Uri.parse('$baseUrl/menuitems'))
+          .get(Uri.parse('$baseUrl/menuitems${tatCa ? '?tatCa=true' : ''}'))
           .timeout(timeoutDuration);
       if (response.statusCode == 200) {
         final jsonResponse = jsonDecode(response.body);
@@ -132,16 +151,8 @@ class ApiService {
     int tableId = table.tableId;
     int sessionId;
 
-    final rawTablesResponse = await http
-        .get(Uri.parse('$baseUrl/tables'))
-        .timeout(timeoutDuration);
-    final rawTablesJson = jsonDecode(rawTablesResponse.body);
-    final rawTable = (rawTablesJson['data'] as List).firstWhere(
-      (t) => t['tableCode'] == tableCode,
-    );
-
-    if (rawTable['sessionId'] != null) {
-      sessionId = rawTable['sessionId'];
+    if (table.sessionId != null) {
+      sessionId = table.sessionId!;
     } else {
       final sessionResponse = await http
           .post(
@@ -243,6 +254,16 @@ class ApiService {
       }
     }
     throw Exception('Không tải được đơn của bàn');
+  }
+
+  /// Kết thúc phiên của bàn (khách về, dọn bàn). Đơn mới sau đó sẽ mở phiên mới.
+  static Future<void> closeSession(int sessionId) async {
+    final response = await http
+        .post(Uri.parse('$baseUrl/tablesessions/close/$sessionId'))
+        .timeout(timeoutDuration);
+    if (response.statusCode != 200) {
+      throw Exception('Không kết thúc được phiên bàn (mã ${response.statusCode})');
+    }
   }
 
   static Future<OrderResponseDto> getOrder(int orderId) async {

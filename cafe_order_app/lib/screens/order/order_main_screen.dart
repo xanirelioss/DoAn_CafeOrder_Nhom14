@@ -254,7 +254,9 @@ class _OrderMainScreenState extends State<OrderMainScreen> {
             return FutureBuilder<List<OrderResponseDto>>(
               future: ApiService.getTables().then((tables) {
                 final table = tables.firstWhere((t) => t.tableCode == device.tableCode);
-                return ApiService.getOrdersBySession(table.tableId);
+                // Bàn chưa có phiên mở (khách mới / vừa dọn bàn) thì chưa có đơn nào.
+                if (table.sessionId == null) return <OrderResponseDto>[];
+                return ApiService.getOrdersBySession(table.sessionId!);
               }),
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting) {
