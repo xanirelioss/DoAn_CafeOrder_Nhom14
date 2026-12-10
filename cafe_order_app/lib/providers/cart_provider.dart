@@ -7,17 +7,30 @@ class CartItem {
   final String name;
   final double price;
   int quantity;
-  String? note;
+  final String? note;
 
   CartItem({
     required this.menuItemId,
     required this.name,
     required this.price,
     this.quantity = 1,
-    this.note,
-  });
+    String? note,
+  }) : note = (note == null || note.trim().isEmpty) ? null : note.trim();
+
+  /// Khoá của một dòng trong giỏ: cùng món + cùng ghi chú thì gộp,
+  /// khác ghi chú thì tách thành dòng riêng.
+  String get lineKey => '$menuItemId|${note ?? ''}';
+
+  CartItem copyWith({double? price}) => CartItem(
+        menuItemId: menuItemId,
+        name: name,
+        price: price ?? this.price,
+        quantity: quantity,
+        note: note,
+      );
 
   Map<String, Object?> toMap() => {
+        'line_key': lineKey,
         'menu_item_id': menuItemId,
         'name': name,
         'price': price,
@@ -40,9 +53,9 @@ class CartProvider with ChangeNotifier {
   CartProvider({CartRepository? repo}) : _repo = repo ?? CartRepository();
 
   final CartRepository _repo;
-  final Map<int, CartItem> _items = {};
+  final Map<String, CartItem> _items = {}; // khoá = CartItem.lineKey
 
-  Map<int, CartItem> get items => {..._items};
+  Map<String, CartItem> get items => {..._items};
 
   double get totalAmount {
     var total = 0.0;
@@ -52,7 +65,17 @@ class CartProvider with ChangeNotifier {
     return total;
   }
 
+  /// Số dòng trong giỏ.
   int get itemCount => _items.length;
+
+  /// Tổng số phần của một món trong giỏ (cộng mọi dòng khác ghi chú).
+  int quantityOf(int menuItemId) {
+    var tong = 0;
+    for (final it in _items.values) {
+      if (it.menuItemId == menuItemId) tong += it.quantity;
+    }
+    return tong;
+  }
 
   /// Đọc lại giỏ hàng đã lưu trên máy (gọi một lần khi mở app).
   Future<void> loadFromDb() async {
@@ -60,44 +83,35 @@ class CartProvider with ChangeNotifier {
       final ds = await _repo.layTatCa();
       _items
         ..clear()
-        ..addEntries(ds.map((e) => MapEntry(e.menuItemId, e)));
+        ..addEntries(ds.map((e) => MapEntry(e.lineKey, e)));
       notifyListeners();
     } catch (e) {
       debugPrint('Không đọc được giỏ hàng từ SQLite: $e');
     }
   }
 
-  void _luu(int menuItemId) {
-    final item = _items[menuItemId];
-    final f = item == null ? _repo.xoa(menuItemId) : _repo.luu(item);
+  void _luu(String lineKey) {
+    final item = _items[lineKey];
+    final f = item == null ? _repo.xoa(lineKey) : _repo.luu(item);
     f.catchError((e) => debugPrint('Lỗi lưu giỏ hàng: $e'));
   }
 
   void addItemWithQuantity(MenuItem menuItem, int quantity, String note) {
-    if (_items.containsKey(menuItem.menuItemId)) {
-      _items.update(
-        menuItem.menuItemId,
-        (existingCartItem) => CartItem(
-          menuItemId: existingCartItem.menuItemId,
-          name: existingCartItem.name,
-          price: existingCartItem.price,
-          quantity: existingCartItem.quantity + quantity,
-          note: note.isNotEmpty ? note : existingCartItem.note,
-        ),
-      );
+    final moi = CartItem(
+      menuItemId: menuItem.menuItemId,
+      name: menuItem.name,
+      price: menuItem.price,
+      quantity: quantity,
+      note: note,
+    );
+    final key = moi.lineKey;
+    final cu = _items[key];
+    if (cu != null) {
+      cu.quantity += quantity;
     } else {
-      _items.putIfAbsent(
-        menuItem.menuItemId,
-        () => CartItem(
-          menuItemId: menuItem.menuItemId,
-          name: menuItem.name,
-          price: menuItem.price,
-          quantity: quantity,
-          note: note.isNotEmpty ? note : null,
-        ),
-      );
+      _items[key] = moi;
     }
-    _luu(menuItem.menuItemId);
+    _luu(key);
     notifyListeners();
   }
 
@@ -105,20 +119,20 @@ class CartProvider with ChangeNotifier {
     addItemWithQuantity(menuItem, 1, '');
   }
 
-  void removeItem(int menuItemId) {
-    _items.remove(menuItemId);
-    _luu(menuItemId);
+  void removeItem(String lineKey) {
+    _items.remove(lineKey);
+    _luu(lineKey);
     notifyListeners();
   }
 
-  void updateQuantity(int menuItemId, int quantity) {
-    if (_items.containsKey(menuItemId)) {
+  void updateQuantity(String lineKey, int quantity) {
+    if (_items.containsKey(lineKey)) {
       if (quantity <= 0) {
-        _items.remove(menuItemId);
+        _items.remove(lineKey);
       } else {
-        _items[menuItemId]!.quantity = quantity;
+        _items[lineKey]!.quantity = quantity;
       }
-      _luu(menuItemId);
+      _luu(lineKey);
       notifyListeners();
     }
   }
@@ -129,20 +143,16 @@ class CartProvider with ChangeNotifier {
     notifyListeners();
   }
 
+  /// Cập nhật giá cho mọi dòng của món này (chỉ báo thay đổi khi giá thật sự đổi).
   void updatePrice(int menuItemId, double newPrice) {
-    if (_items.containsKey(menuItemId)) {
-      _items.update(
-        menuItemId,
-        (existing) => CartItem(
-          menuItemId: existing.menuItemId,
-          name: existing.name,
-          price: newPrice,
-          quantity: existing.quantity,
-          note: existing.note,
-        ),
-      );
-      _luu(menuItemId);
-      notifyListeners();
+    var doi = false;
+    for (final e in _items.entries.toList()) {
+      if (e.value.menuItemId == menuItemId && e.value.price != newPrice) {
+        _items[e.key] = e.value.copyWith(price: newPrice);
+        _luu(e.key);
+        doi = true;
+      }
     }
+    if (doi) notifyListeners();
   }
 }

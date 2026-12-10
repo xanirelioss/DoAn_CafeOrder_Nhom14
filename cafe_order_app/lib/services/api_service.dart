@@ -29,21 +29,25 @@ class TableDto {
 class KitchenQueueDto {
   final int queueId;
   final int orderId;
+  final int orderItemId;
   final String tableCode;
   final String itemName;
   final int quantity;
   final String? note;
   final String status;
+  final String? cancelStatus; // null | requested | rejected
   final DateTime orderedAt;
 
   KitchenQueueDto({
     required this.queueId,
     required this.orderId,
+    this.orderItemId = 0,
     required this.tableCode,
     required this.itemName,
     required this.quantity,
     this.note,
     required this.status,
+    this.cancelStatus,
     required this.orderedAt,
   });
 
@@ -51,11 +55,13 @@ class KitchenQueueDto {
     return KitchenQueueDto(
       queueId: json['queueId'] ?? 0,
       orderId: json['orderId'] ?? 0,
+      orderItemId: json['orderItemId'] ?? 0,
       tableCode: json['tableCode'] ?? '',
       itemName: json['itemName'] ?? '',
       quantity: json['quantity'] ?? 1,
       note: json['note'],
       status: json['status'] ?? 'waiting',
+      cancelStatus: json['cancelStatus'],
       orderedAt: DateTime.parse(json['orderedAt']),
     );
   }
@@ -256,6 +262,73 @@ class ApiService {
       }
     }
     throw Exception('Không kiểm tra được trạng thái đơn');
+  }
+
+    static Future<List<OrderResponseDto>> getOrdersByDate(DateTime from, DateTime to) async {
+    final fromStr = from.toIso8601String().split('T')[0];
+    final toStr = to.toIso8601String().split('T')[0];
+    final response = await http
+        .get(Uri.parse('$baseUrl/orders?from=$fromStr&to=$toStr'))
+        .timeout(timeoutDuration);
+    if (response.statusCode == 200) {
+      final jsonResponse = jsonDecode(response.body);
+      if (jsonResponse['success'] == true) {
+        return (jsonResponse['data'] as List)
+            .map((item) => OrderResponseDto.fromJson(item))
+            .toList();
+      }
+    }
+    throw Exception('Không tải được danh sách đơn');
+  }
+
+    static String _thongDiepLoi(http.Response r, String macDinh) {
+    try {
+      final j = jsonDecode(r.body);
+      if (j is Map && j['message'] is String && (j['message'] as String).isNotEmpty) {
+        return j['message'];
+      }
+    } catch (_) {}
+    return macDinh;
+  }
+
+  /// Đơn hiện tại của bàn: các đơn còn món chưa xong.
+  static Future<List<OrderResponseDto>> getActiveOrdersByTable(String tableCode) async {
+    final response = await http
+        .get(Uri.parse('$baseUrl/orders/table/${Uri.encodeComponent(tableCode)}/active'))
+        .timeout(timeoutDuration);
+    if (response.statusCode == 200) {
+      final jsonResponse = jsonDecode(response.body);
+      if (jsonResponse['success'] == true) {
+        return (jsonResponse['data'] as List)
+            .map((item) => OrderResponseDto.fromJson(item))
+            .toList();
+      }
+    }
+    throw Exception('Không tải được đơn hiện tại');
+  }
+
+  /// Phục vụ gửi yêu cầu hủy một món.
+  static Future<void> requestCancelItem(int orderItemId) async {
+    final response = await http
+        .post(Uri.parse('$baseUrl/orders/items/$orderItemId/cancel-request'))
+        .timeout(timeoutDuration);
+    if (response.statusCode != 200) {
+      throw Exception(_thongDiepLoi(response, 'Không gửi được yêu cầu hủy'));
+    }
+  }
+
+  /// Quầy pha chế đồng ý hoặc từ chối yêu cầu hủy.
+  static Future<void> resolveCancel(int queueId, bool dongY) async {
+    final response = await http
+        .put(
+          Uri.parse('$baseUrl/kitchen/cancel/$queueId'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode(dongY ? 'approve' : 'reject'),
+        )
+        .timeout(timeoutDuration);
+    if (response.statusCode != 200) {
+      throw Exception(_thongDiepLoi(response, 'Không xử lý được yêu cầu hủy'));
+    }
   }
 
   // --- ADMIN & REPORTS ---

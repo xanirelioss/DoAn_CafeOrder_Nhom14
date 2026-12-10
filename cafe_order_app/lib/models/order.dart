@@ -1,34 +1,46 @@
 class OrderItem {
+  final int orderItemId;
   final int menuItemId;
   final String name;
   final int quantity;
   final double price;
-  final String itemStatus;
+  final String itemStatus; // pending/waiting | done | cancelled
+  final String? cancelStatus; // null | requested | rejected | approved
+  final String? note;
 
   OrderItem({
+    this.orderItemId = 0,
     required this.menuItemId,
     required this.name,
     required this.quantity,
     required this.price,
     this.itemStatus = 'waiting',
+    this.cancelStatus,
+    this.note,
   });
 
   factory OrderItem.fromJson(Map<String, dynamic> json) {
     return OrderItem(
+      orderItemId: json['orderItemId'] ?? 0,
       menuItemId: json['menuItemId'] ?? 0,
       name: json['itemName'] ?? json['name'] ?? '',
       quantity: json['quantity'] ?? 1,
       price: (json['unitPrice'] ?? json['price'] ?? 0).toDouble(),
       itemStatus: json['itemStatus'] ?? 'waiting',
+      cancelStatus: json['cancelStatus'],
+      note: json['note'],
     );
   }
 
   Map<String, dynamic> toJson() => {
+    'orderItemId': orderItemId,
     'menuItemId': menuItemId,
     'itemName': name,
     'quantity': quantity,
     'unitPrice': price,
     'itemStatus': itemStatus,
+    'cancelStatus': cancelStatus,
+    'note': note,
   };
 }
 

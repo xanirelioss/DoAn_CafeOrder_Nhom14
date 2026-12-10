@@ -3,20 +3,21 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../services/api_service.dart';
 import '../../models/menu_item.dart';
+import '../../models/order.dart';
 import '../../models/report.dart';
 import '../../providers/menu_provider.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/money.dart';
 import '../../widgets/doi_vai_tro_button.dart';
 
-/// Màn hình chủ quán: doanh thu, quản lý thực đơn, kho nguyên liệu.
+/// Màn hình chủ quán: doanh thu, đơn hàng, quản lý thực đơn, kho nguyên liệu.
 class AdminScreen extends StatelessWidget {
   const AdminScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 3,
+      length: 4,
       child: Scaffold(
         body: SafeArea(
           child: Column(
@@ -48,13 +49,14 @@ class AdminScreen extends StatelessWidget {
                 labelPadding: EdgeInsets.symmetric(horizontal: 12),
                 tabs: [
                   Tab(text: 'Doanh thu'),
+                  Tab(text: 'Đơn hàng'),
                   Tab(text: 'Thực đơn'),
                   Tab(text: 'Kho nguyên liệu'),
                 ],
               ),
               const Expanded(
                 child: TabBarView(
-                  children: [RevenueTab(), MenuManagementTab(), InventoryTab()],
+                  children: [RevenueTab(), OrdersTab(), MenuManagementTab(), InventoryTab()],
                 ),
               ),
             ],
@@ -667,6 +669,203 @@ class _InventoryTabState extends State<InventoryTab> {
                     ? const NhanTrangThai('Sắp hết', fg: AppColors.rust, bg: AppColors.rustSoft)
                     : const NhanTrangThai('Đủ dùng', fg: AppColors.sage, bg: AppColors.sageSoft),
               ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+
+/* ================================================================ ĐƠN HÀNG */
+
+class OrdersTab extends StatefulWidget {
+  const OrdersTab({super.key});
+
+  @override
+  State<OrdersTab> createState() => _OrdersTabState();
+}
+
+class _OrdersTabState extends State<OrdersTab> {
+  static final _ngay = DateFormat('dd/MM/yyyy');
+  static final _gio = DateFormat('HH:mm  dd/MM');
+
+  static DateTime get _homNay {
+    final n = DateTime.now();
+    return DateTime(n.year, n.month, n.day);
+  }
+
+  DateTimeRange _dateRange = DateTimeRange(start: _homNay, end: _homNay);
+  List<OrderResponseDto> _orders = [];
+  bool _isLoading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _fetch();
+  }
+
+  Future<void> _fetch() async {
+    setState(() => _isLoading = true);
+    try {
+      final data = await ApiService.getOrdersByDate(_dateRange.start, _dateRange.end);
+      if (!mounted) return;
+      setState(() {
+        _orders = data;
+        _isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e.toString().replaceAll('Exception: ', '')),
+        backgroundColor: AppColors.rust,
+      ));
+    }
+  }
+
+  Future<void> _chonNgay() async {
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now(),
+      initialDateRange: _dateRange,
+      helpText: 'Chọn khoảng thời gian',
+      saveText: 'Áp dụng',
+    );
+    if (picked != null) {
+      setState(() => _dateRange = picked);
+      _fetch();
+    }
+  }
+
+  bool _daXong(OrderResponseDto o) =>
+      o.items.isNotEmpty && o.items.every((i) => i.itemStatus == 'done');
+
+  void _xemChiTiet(OrderResponseDto o) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(28, 0, 28, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('BÀN ${o.tableCode}  ·  ĐƠN #${o.orderId}', style: AppText.eyebrow()),
+              const SizedBox(height: 6),
+              Text('Chi tiết đơn', style: AppText.display(26)),
+              const SizedBox(height: 4),
+              Text(_gio.format(o.orderDate), style: AppText.body(13, color: AppColors.muted)),
+              const SizedBox(height: 18),
+              const Divider(),
+              for (final it in o.items)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text('${it.quantity} × ${it.name}', style: AppText.body(15)),
+                      ),
+                      it.itemStatus == 'done'
+                          ? const Icon(Icons.check, size: 18, color: AppColors.sage)
+                          : Text('Đang pha', style: AppText.body(12.5, color: AppColors.brass)),
+                      const SizedBox(width: 12),
+                      Text(formatVnd(it.price * it.quantity),
+                          style: AppText.price(13.5, color: AppColors.roast)),
+                    ],
+                  ),
+                ),
+              const Divider(),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Text('Tổng cộng', style: AppText.body(14, color: AppColors.muted)),
+                  const Spacer(),
+                  Text(formatVnd(o.totalAmount), style: AppText.display(24)),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_isLoading) return const Center(child: CircularProgressIndicator());
+
+    final dangPha = _orders.where((o) => !_daXong(o)).length;
+
+    return RefreshIndicator(
+      color: AppColors.brass,
+      onRefresh: _fetch,
+      child: ListView.separated(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+        itemCount: _orders.length + 1,
+        separatorBuilder: (_, i) => i == 0 ? const SizedBox(height: 8) : const Divider(),
+        itemBuilder: (context, index) {
+          if (index == 0) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${_ngay.format(_dateRange.start)}  –  ${_ngay.format(_dateRange.end)}',
+                        style: AppText.body(14, color: AppColors.roast),
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _chonNgay,
+                      icon: const Icon(Icons.calendar_today_outlined, size: 16),
+                      label: const Text('Đổi ngày'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  _orders.isEmpty
+                      ? 'Không có đơn nào'
+                      : '${_orders.length} đơn  ·  $dangPha đang pha',
+                  style: AppText.body(14, color: AppColors.muted),
+                ),
+              ],
+            );
+          }
+
+          final o = _orders[index - 1];
+          final xong = _daXong(o);
+          return InkWell(
+            onTap: () => _xemChiTiet(o),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Bàn ${o.tableCode}  ·  Đơn #${o.orderId}',
+                            style: AppText.body(15, weight: FontWeight.w500)),
+                        const SizedBox(height: 3),
+                        Text(
+                          '${_gio.format(o.orderDate)}  ·  ${o.items.length} món  ·  ${formatVnd(o.totalAmount)}',
+                          style: AppText.body(13, color: AppColors.muted),
+                        ),
+                      ],
+                    ),
+                  ),
+                  xong
+                      ? const NhanTrangThai('Đã xong', fg: AppColors.sage, bg: AppColors.sageSoft)
+                      : const NhanTrangThai('Đang pha', fg: AppColors.brass, bg: AppColors.brassSoft),
+                ],
+              ),
             ),
           );
         },

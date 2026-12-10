@@ -11,7 +11,7 @@ class CartRepository {
     return dong.map(CartItem.fromMap).toList();
   }
 
-  /// INSERT hoặc UPDATE một món (khoá chính là menu_item_id).
+  /// INSERT hoặc UPDATE một dòng (khoá chính là line_key = món + ghi chú).
   Future<void> luu(CartItem item) async {
     await (await _db).insert(
       'cart_items',
@@ -20,11 +20,11 @@ class CartRepository {
     );
   }
 
-  Future<void> xoa(int menuItemId) async {
+  Future<void> xoa(String lineKey) async {
     await (await _db).delete(
       'cart_items',
-      where: 'menu_item_id = ?',
-      whereArgs: [menuItemId],
+      where: 'line_key = ?',
+      whereArgs: [lineKey],
     );
   }
 

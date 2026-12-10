@@ -21,6 +21,8 @@ public partial class OrderItem
 
     public string ItemStatus { get; set; } = null!;
 
+    public string? CancelStatus { get; set; }
+
     public virtual ICollection<KitchenQueue> KitchenQueues { get; set; } = new List<KitchenQueue>();
 
     public virtual MenuItem MenuItem { get; set; } = null!;
