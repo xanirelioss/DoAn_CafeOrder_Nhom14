@@ -2,7 +2,7 @@
 --  CSDL SQLite cục bộ của app Cafe Order (file cafe_order.db trên máy)
 --  Dán toàn bộ file này vào https://sqliteonline.com (chọn SQLite) rồi Run
 --  để xem cấu trúc bảng và chạy thử các câu truy vấn app đang dùng.
---  Khớp với lib/data/database_helper.dart (phienBan = 2)
+--  Khớp với lib/data/database_helper.dart (phienBan = 3)
 -- =====================================================================
 
 PRAGMA foreign_keys = ON;
@@ -51,13 +51,28 @@ CREATE TABLE local_order_items (
 
 CREATE INDEX idx_local_orders_created ON local_orders(created_at);
 
+-- ---------- Bản 3 (onUpgrade): giỏ hàng khoá theo món + ghi chú ----------
+-- Cùng một món nhưng khác ghi chú (ít đá / nhiều đá) thành hai dòng riêng.
+-- Giỏ hàng là dữ liệu tạm nên tạo lại bảng, không chuyển dữ liệu cũ.
+DROP TABLE cart_items;
+CREATE TABLE cart_items (
+  line_key     TEXT    PRIMARY KEY,           -- "menu_item_id|ghi chú"
+  menu_item_id INTEGER NOT NULL,
+  name         TEXT    NOT NULL,
+  price        REAL    NOT NULL CHECK (price >= 0),
+  quantity     INTEGER NOT NULL CHECK (quantity > 0),
+  note         TEXT
+);
+
 -- ---------- Dữ liệu mẫu ----------
 INSERT INTO menu_cache VALUES
  (1, 1, 'Cà phê đen', 'Cà phê phin truyền thống', 29000, NULL, 1, 50, 'Cà phê', strftime('%s','now')*1000),
  (2, 1, 'Cà phê sữa', 'Cà phê phin + sữa đặc',    35000, NULL, 1, 50, 'Cà phê', strftime('%s','now')*1000),
  (3, 1, 'Bạc xỉu',    'Nhiều sữa ít cà phê',      35000, NULL, 1, 50, 'Cà phê', strftime('%s','now')*1000);
 
-INSERT INTO cart_items VALUES (1, 'Cà phê đen', 29000, 2, 'ít đường');
+INSERT INTO cart_items VALUES
+ ('1|ít đường', 1, 'Cà phê đen', 29000, 2, 'ít đường'),
+ ('1|',         1, 'Cà phê đen', 29000, 1, NULL);
 
 INSERT INTO local_orders (server_order_id, table_code, total, customer_email, created_at)
 VALUES ('2', 'B02', 93000, NULL, strftime('%s','now')*1000);

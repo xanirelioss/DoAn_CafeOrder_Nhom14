@@ -191,10 +191,10 @@ Người nhận vai **Demo** nên là người đã chạy app trên máy ảo n
 2. "Bước 1, khởi tạo: mỗi máy tính bảng được gán vai trò và gán bàn."
 3. "Bước 2, khách gọi món. Bước 3, khách thanh toán."
 4. "Bước 4, quầy pha chế làm món. Bước 5, báo món đã xong cho bàn."
-5. *(thẻ 1)* "Hệ thống có bốn tác nhân. Khách hàng dùng máy tại bàn để xem thực đơn, gọi món và thanh toán QR, không cần đăng nhập."
+5. *(thẻ 1)* "Hệ thống có bốn tác nhân. Khách hàng dùng máy tại bàn để xem và tìm món, gọi món, thanh toán QR, và xin hủy món chưa pha; không cần đăng nhập."
 6. *(thẻ 2)* "Nhân viên phục vụ dùng chung máy tại bàn để gọi món giúp khách và theo dõi trạng thái món."
-7. *(thẻ 3)* "Nhân viên pha chế xem món chờ theo từng đơn và đánh dấu món đã xong; màn hình này không hiện thông tin tài chính."
-8. *(thẻ 4)* "Quản trị viên quản lý thực đơn, kho, bàn và doanh thu. Muốn đổi vai trò của máy phải nhập mật khẩu quản lý."
+7. *(thẻ 3)* "Nhân viên pha chế xem món chờ theo từng đơn, báo món xong, bấm nhầm thì hoàn tác, và duyệt hoặc từ chối yêu cầu hủy món; màn hình này không hiện tiền."
+8. *(thẻ 4)* "Quản trị viên xem doanh thu và đơn hàng, dọn bàn khi khách về, quản lý thực đơn và kho. Muốn đổi vai trò của máy phải nhập mật khẩu quản lý."
 
 **Bấm →**
 
@@ -216,7 +216,7 @@ Người nhận vai **Demo** nên là người đã chạy app trên máy ảo n
 
 1. "Đi sâu vào một số thiết kế đáng chú ý."
 2. "Orders và OrderItems quan hệ một – nhiều; mỗi món trong đơn tạo một dòng trong KitchenQueue để bếp xử lý."
-3. "OrderItems lưu tên món và đơn giá tại lúc đặt, nên sau này có sửa giá thì lịch sử đơn cũ vẫn giữ nguyên."
+3. "OrderItems lưu tên món và đơn giá tại lúc đặt, nên sau này có sửa giá thì lịch sử đơn cũ vẫn giữ nguyên. Bảng này còn có cột CancelStatus để phục vụ chức năng hủy món: đang chờ, đã đồng ý hoặc bị từ chối."
 4. "MenuItems và Ingredients quan hệ nhiều – nhiều qua ItemIngredients, ghi lượng nguyên liệu cho mỗi phần; MinStock là ngưỡng cảnh báo sắp hết."
 5. *(khung dưới)* "TableSessions gom tất cả đơn của một lượt khách ngồi bàn; khi khách về, quản lý bấm Dọn bàn để đóng phiên."
 6. "Payments, DailyRevenue, PrintLog lưu thanh toán, doanh thu theo ngày và nhật ký in; ngoài ra có các view và stored procedure như vw_KitchenQueue, sp_Order_CreatePending, sp_Stats_Revenue."
@@ -230,10 +230,10 @@ Người nhận vai **Demo** nên là người đã chạy app trên máy ảo n
 
 1. "Trên thiết bị, app dùng file cafe_order.db gồm 4 bảng."
 2. "menu_cache là bản sao thực đơn, nên mất mạng vẫn hiện món."
-3. "cart_items là giỏ hàng, có ràng buộc CHECK số lượng lớn hơn 0; tắt app mở lại vẫn còn giỏ."
+3. "cart_items là giỏ hàng, khoá chính là món cộng ghi chú, nên cùng một món khác ghi chú được tách dòng riêng; có ràng buộc CHECK số lượng lớn hơn 0; tắt app mở lại vẫn còn giỏ."
 4. "local_orders và local_order_items lưu đơn đã thanh toán, có khoá ngoại ON DELETE CASCADE."
 5. *(khung dưới)* "Theo giáo trình, DatabaseHelper là singleton, chỉ mở CSDL một lần."
-6. "Phiên bản CSDL là 2: máy mới chạy onCreate, máy cũ chạy onUpgrade từ bản 1 lên 2 mà không mất dữ liệu."
+6. "Phiên bản CSDL hiện là 3: máy mới chạy onCreate, máy cũ chạy onUpgrade nâng từng bước 1 lên 2 rồi lên 3 mà không mất lịch sử thanh toán."
 7. "Khi lưu đơn, app dùng transaction; lịch sử dùng JOIN với GROUP BY, còn doanh thu dùng SUM."
 
 **Bấm →**
@@ -244,15 +244,17 @@ Người nhận vai **Demo** nên là người đã chạy app trên máy ảo n
 
 ### Slide 20 – Kiểm thử (~50 giây)
 
-**Hành động:** Chỉ dòng phương pháp → từng dòng TC01 – TC04 → phần "Đánh giá tổng thể".
+**Hành động:** Chỉ dòng phương pháp → từng dòng TC01 – TC06 → phần "Đánh giá tổng thể".
 
 1. "Nhóm kiểm thử theo phương pháp hộp đen trên máy ảo Pixel 7, API và SQL Server chạy cùng máy."
 2. "TC01: thêm món vào giỏ rồi tắt hẳn app; mở lại, giỏ hàng vẫn còn 93.000 đồng. Đạt."
 3. "TC02: thanh toán đơn bàn B02; đơn lên máy chủ, bếp thấy món và lịch sử SQLite có đơn. Đạt."
 4. "TC03: tắt API rồi mở lại app; thực đơn vẫn hiện từ menu_cache, kèm thông báo đang ngoại tuyến. Đạt."
 5. "TC04: bếp đánh dấu món xong; máy tại bàn báo đồ uống đã sẵn sàng trong khoảng 5 giây. Đạt."
-6. "Tổng cộng 10 trên 10 trường hợp kiểm thử trong báo cáo đều đạt."
-7. "Hạn chế là đồng bộ bằng polling nên trễ tối đa khoảng 5 giây, và thanh toán QR mới ở mức mô phỏng."
+6. "TC05: khách xin hủy món, quầy đồng ý; món chuyển đã hủy, tổng đơn giảm từ 64.000 còn 35.000 đồng và số phần được trả lại. Đạt."
+7. "TC06: quản lý bấm Dọn bàn ở bàn B07; phiên đóng lại, khách sau không thấy đơn của khách trước. Đạt."
+8. "Tổng cộng 15 trên 15 trường hợp kiểm thử trong báo cáo đều đạt."
+9. "Hạn chế là đồng bộ bằng polling nên trễ tối đa khoảng 5 giây, và thanh toán QR mới ở mức mô phỏng."
 
 **Bấm →**
 
@@ -260,9 +262,9 @@ Người nhận vai **Demo** nên là người đã chạy app trên máy ảo n
 
 **Hành động:** Chỉ cột trái, rồi lần lượt 4 ô bên phải.
 
-1. "Tóm lại, nhóm đã hoàn thành ứng dụng Flutter có ba vai trò: bàn, bếp và quản lý; phần quản lý gồm doanh thu, bàn, thực đơn và kho."
+1. "Tóm lại, nhóm đã hoàn thành ứng dụng Flutter có ba vai trò: bàn, bếp và quản lý; phần quản lý gồm doanh thu, bàn, đơn hàng, thực đơn và kho."
 2. "Đồ án vận dụng widget, Provider, SharedPreferences, SQLite với onUpgrade, transaction và CASCADE, cùng REST API."
-3. "Ứng dụng vẫn hoạt động khi mất kết nối máy chủ nhờ cache SQLite, và quản lý được bàn theo từng phiên khách."
+3. "Ứng dụng vẫn hoạt động khi mất kết nối máy chủ nhờ cache SQLite. Nhờ phiên bàn và chức năng hủy món có quầy duyệt, doanh thu luôn khớp với số món thực bán."
 4. "Nhóm làm việc qua Git và GitHub, mỗi tính năng phát triển trên một nhánh riêng."
 5. *(cột phải)* "Hướng phát triển: một là dùng SignalR hoặc WebSocket để cập nhật tức thì thay cho polling."
 6. "Hai là đồng bộ offline hai chiều: đơn đặt khi mất mạng lưu tạm trong SQLite và tự gửi khi có mạng."
@@ -396,7 +398,7 @@ Nếu thầy hỏi thêm sau khi demo xong, mỗi bạn trả lời phần mình
 |---|---|---|
 | Tại sao dùng cả SQLite lẫn SQL Server? | Thuyết trình 1 | SQL Server là dữ liệu dùng chung cho mọi máy. SQLite là cache và dữ liệu riêng của từng máy (giỏ hàng, lịch sử, thực đơn offline), giúp app chịu lỗi khi mất mạng. |
 | Provider khác setState thế nào? | Thuyết trình 1 | setState chỉ cập nhật một widget. Provider chia sẻ trạng thái (giỏ hàng, thiết bị, thực đơn) cho nhiều màn hình, và notifyListeners cập nhật mọi nơi đang lắng nghe. |
-| onUpgrade dùng để làm gì? | Thuyết trình 2 | Khi tăng phiên bản CSDL từ 1 lên 2 mà máy đã có dữ liệu cũ, onUpgrade tạo thêm bảng local_orders mà không xoá menu_cache và cart_items. |
+| onUpgrade dùng để làm gì? | Thuyết trình 2 | Khi máy đã cài bản cũ, onUpgrade nâng từng bước: bản 2 thêm bảng local_orders và local_order_items; bản 3 tạo lại cart_items với khoá line_key (món + ghi chú). Lịch sử thanh toán không bị mất. |
 | Sửa giá món thì đơn cũ có bị đổi không? | Thuyết trình 2 | Không, vì OrderItems lưu ItemName và UnitPrice tại lúc đặt. |
 | Tại sao không dùng real-time? | Demo | Polling 5 giây đơn giản và đủ dùng cho quán nhỏ. Real-time bằng SignalR nằm trong hướng phát triển. |
 | Hai khách gọi cùng lúc thì sao? | Demo | Mỗi đơn là một bản ghi riêng gắn với phiên ngồi bàn (TableSessions). Bếp nhận theo thứ tự thời gian đặt. |

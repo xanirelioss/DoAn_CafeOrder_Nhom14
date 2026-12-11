@@ -11,9 +11,9 @@ GVHD: **TS. Trần Xuân Thanh Phúc**
 
 Ứng dụng chạy trên máy tính bảng Android đặt tại quán. Mỗi máy được gán một **vai trò**:
 
-- **Máy gọi món tại bàn**: khách xem thực đơn, chọn món, thanh toán bằng QR (mô phỏng), theo dõi món đã làm xong chưa.
-- **Màn hình quầy pha chế**: thấy danh sách món cần làm theo thứ tự chờ, tick xong từng món.
-- **Quản lý cửa hàng** (chủ quán): xem doanh thu, thêm/sửa/ngừng bán món, xem kho nguyên liệu.
+- **Máy gọi món tại bàn**: khách xem và tìm món (không phân biệt dấu), chọn món kèm ghi chú, thanh toán bằng QR (mô phỏng), theo dõi món đã làm xong chưa, mở "Đơn hiện tại" vuốt món sang trái để xin hủy món chưa pha, đổi bàn.
+- **Màn hình quầy pha chế**: thấy danh sách món cần làm theo thứ tự chờ, tick xong từng món (bấm nhầm thì hoàn tác), đồng ý hoặc từ chối yêu cầu hủy món. Đồng ý thì món bị trừ khỏi tổng đơn và số phần được trả lại.
+- **Quản lý cửa hàng** (chủ quán), 5 tab: Doanh thu, Bàn (bàn đang có khách, *Dọn bàn* để đóng phiên khi khách về), Đơn hàng (đơn theo ngày), Thực đơn (thêm/sửa/ngừng bán/bán lại món), Kho nguyên liệu (xem và thêm nguyên liệu).
 
 Giao diện tiếng Việt, phong cách tối giản: nền kem, chữ nâu espresso, điểm nhấn vàng đồng; tiêu đề Playfair Display, nội dung Be Vietnam Pro. Toàn bộ màu và kiểu chữ nằm trong `lib/theme/app_theme.dart`.
 
@@ -69,6 +69,11 @@ Giao diện tiếng Việt, phong cách tối giản: nền kem, chữ nâu espr
    Hoặc mở file bằng SSMS / Visual Studio (*SQL Server Object Explorer*) rồi Execute.
    `-f 65001` để sqlcmd đọc file theo UTF-8, nếu thiếu thì tiếng Việt bị lỗi font.
 
+   **Đã tạo CSDL từ trước ngày 10/12/2026?** Chạy thêm một lần script nâng cấp cho chức năng hủy món (chạy lại nhiều lần cũng không sao, không mất dữ liệu):
+   ```
+   sqlcmd -S "(localdb)\MSSQLLocalDB" -d CafeDB -f 65001 -i backend\CapNhat_HuyMon.sql
+   ```
+
 2. **Chạy API**
    Mở `backend\DoAnFlutterAPI.sln` → chọn profile **http** → bấm ▶.
    Hoặc dùng lệnh: `cd backend\DoAnFlutterAPI` rồi `dotnet run --launch-profile http`.
@@ -117,4 +122,4 @@ Không truyền hai tham số thì app chỉ ghi log "Chưa cấu hình SMTP…"
 
 - **[docs/LO_TRINH_6_GIO.md](docs/LO_TRINH_6_GIO.md)**: lộ trình 6 giờ đi qua toàn bộ đề tài, từ CSDL, API, Flutter đến SQLite, kèm các lỗi đã gặp và câu hỏi vấn đáp. **Đọc cái này trước.**
 - **[docs/LO_TRINH_HOC_THUC_HANH.md](docs/LO_TRINH_HOC_THUC_HANH.md)**: 7 buổi thực hành cho thành viên nhóm. Mỗi buổi sửa code thật (thêm getter vào Provider, nâng CSDL SQLite lên phiên bản 3, đổi theme…), có gợi ý, đáp án và câu hỏi vấn đáp. Kèm hướng dẫn dùng Git theo nhánh khi làm việc nhóm.
-- `bao_cao/`: báo cáo và slide. Hai file `build_report.py` / `build_slides.py` sinh lại báo cáo và slide từ file mẫu.
+- `bao_cao/`: báo cáo (.docx/.pdf), slide (.pptx/.pdf) và `KichBan_ThuyetTrinh.md` (kịch bản thuyết trình chia vai 2 người thuyết trình + 1 người demo). Hai file `build_report.py` / `build_slides.py` chỉ sinh ra bản đầu tiên (02/12/2026); bản hiện tại đã sửa trực tiếp trên .docx/.pptx, **đừng chạy lại hai script này** kẻo mất phần cập nhật.
