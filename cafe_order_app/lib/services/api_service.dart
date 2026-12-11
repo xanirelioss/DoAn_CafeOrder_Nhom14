@@ -245,23 +245,6 @@ class ApiService {
     }
   }
 
-  static Future<List<OrderResponseDto>> getOrdersBySession(
-    int sessionId,
-  ) async {
-    final response = await http
-        .get(Uri.parse('$baseUrl/orders/session/$sessionId'))
-        .timeout(timeoutDuration);
-    if (response.statusCode == 200) {
-      final jsonResponse = jsonDecode(response.body);
-      if (jsonResponse['success'] == true) {
-        return (jsonResponse['data'] as List)
-            .map((item) => OrderResponseDto.fromJson(item))
-            .toList();
-      }
-    }
-    throw Exception('Không tải được đơn của bàn');
-  }
-
   /// Kết thúc phiên của bàn (khách về, dọn bàn). Đơn mới sau đó sẽ mở phiên mới.
   static Future<void> closeSession(int sessionId) async {
     final response = await http

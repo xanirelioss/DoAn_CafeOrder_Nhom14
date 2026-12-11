@@ -55,15 +55,14 @@ namespace DoAnFlutterAPI.Controllers
             return Ok(new ApiResponse<IEnumerable<OrderResponseDto>> { Data = orders });
         }
 
-        // Đơn hiện tại của một bàn: đơn trong 12 giờ qua còn ít nhất một món chưa xong
+        // Đơn hiện tại của một bàn: đơn thuộc phiên bàn đang mở, còn ít nhất một món chưa xong.
+        // Dọn bàn (đóng phiên) thì khách sau không thấy đơn của khách trước.
         [HttpGet("table/{tableCode}/active")]
         public async Task<ActionResult<ApiResponse<IEnumerable<OrderResponseDto>>>> GetActiveOrdersByTable(string tableCode)
         {
-            var since = DateTime.Now.AddHours(-12);
-
             var orders = await _context.Orders
                 .Where(o => o.TableCode == tableCode
-                         && o.CreatedAt >= since
+                         && o.Session.Status == "open"
                          && o.OrderItems.Any(oi => oi.ItemStatus == "pending"))
                 .OrderBy(o => o.CreatedAt)
                 .Select(o => new OrderResponseDto
@@ -141,7 +140,8 @@ namespace DoAnFlutterAPI.Controllers
                         Quantity = oi.Quantity,
                         UnitPrice = oi.UnitPrice,
                         Note = oi.Note,
-                        ItemStatus = oi.ItemStatus
+                        ItemStatus = oi.ItemStatus,
+                        CancelStatus = oi.CancelStatus
                     }).ToList()
                 })
                 .ToListAsync();
