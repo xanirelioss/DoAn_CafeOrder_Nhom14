@@ -1203,7 +1203,7 @@ class _DongMonHuyState extends State<_DongMonHuy> {
               duration: const Duration(milliseconds: 180),
               layoutBuilder: (current, previous) => Stack(
                 alignment: Alignment.centerRight,
-                children: [...previous, if (current != null) current],
+                children: [...previous, ?current],
               ),
               transitionBuilder: (child, anim) => FadeTransition(
                 opacity: anim,

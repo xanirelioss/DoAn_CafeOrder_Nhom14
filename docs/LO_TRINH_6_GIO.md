@@ -89,7 +89,7 @@ Học thuộc chuỗi này, cả đề tài xoay quanh nó:
 Đồ án này mình **kế thừa từ một bạn học khoá trước**, nên việc đầu tiên không phải viết code mà là **khảo sát xem mình đang có gì**:
 
 - Repo backend `DoAn_FlutterAPI` có Web API và `Sql.txt` nhưng **không có app Flutter**. App nằm ở repo khác (`DoAn_FlutterCF`) và **chỉ có thư mục `lib/` và `assets/`**: thiếu `pubspec.yaml`, thiếu `android/`, nên không mở được bằng Android Studio.
-  → Mình tạo project mới (`flutter create --org vn.edu.huit --platforms android`), chép `lib/` và `assets/` vào, rồi **đọc từng câu `import`** để dựng lại danh sách package trong `pubspec.yaml` (provider, http, shared_preferences, google_fonts, flutter_animate, audioplayers, mailer, pdf, printing, qr_flutter, intl).
+  → Mình tạo project mới (`flutter create --org vn.edu.huit --platforms android`), chép `lib/` và `assets/` vào, rồi **đọc từng câu `import`** để dựng lại danh sách package trong `pubspec.yaml` (provider, http, shared_preferences, google_fonts, flutter_animate, audioplayers, mailer, qr_flutter, intl).
 - Báo cáo cũ ghi app viết bằng **React Native + Firebase + Node.js + ZaloPay**, nhưng code thật là **Flutter + ASP.NET + SQL Server**, thanh toán chỉ là **mô phỏng**. Nếu nộp nguyên báo cáo đó thì chỉ cần thầy hỏi một câu là lộ. Bài học: **báo cáo phải mô tả đúng code đang có**.
 - Giáo trình của thầy (study.techera.vn/dart-flutter) nhấn mạnh **SharedPreferences và SQLite (sqflite)** với mẫu `DatabaseHelper` + Repository, nhưng app cũ không dùng SQLite chút nào. Nhóm quyết định **giữ backend, bổ sung SQLite ở những chỗ thật sự có ích** (Giờ 5).
 - Trong code cũ có **mật khẩu Gmail ghi thẳng vào mã nguồn** và một mật khẩu thoát không phù hợp. Mình đã gỡ và thay (mục 5.6).
@@ -300,10 +300,9 @@ main.dart                         điểm vào
 providers/   device_provider.dart  vai trò + mã bàn (SharedPreferences)
              cart_provider.dart    giỏ hàng (RAM + SQLite)
              menu_provider.dart    thực đơn dùng chung
-models/      menu_item.dart, order.dart, report.dart, api_response.dart
+models/      menu_item.dart, order.dart, report.dart
 services/    api_service.dart      mọi lời gọi HTTP
              email_service.dart    gửi hoá đơn qua Gmail SMTP
-             pdf_service.dart      tạo hoá đơn PDF
 data/        database_helper.dart + 3 repository (SQLite) → Giờ 5
 screens/     setup/  order/  kitchen/  admin/
 widgets/     payment_popup.dart, doi_vai_tro_button.dart

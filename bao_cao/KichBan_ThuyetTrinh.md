@@ -135,7 +135,7 @@ Người nhận vai **Demo** nên là người đã chạy app trên máy ảo n
 1. "Flutter là framework mã nguồn mở của Google, viết bằng ngôn ngữ Dart."
 2. "Dart hỗ trợ null safety, lập trình bất đồng bộ với async/await và Future."
 3. "Trong Flutter mọi thứ đều là widget, chia làm StatelessWidget và StatefulWidget. Nhờ hot reload, sửa code là thấy kết quả ngay."
-4. *(cột phải)* "Trong đồ án, nhóm dùng các widget như Scaffold, GridView, ListView, TabBar, BottomSheet, AlertDialog."
+4. *(cột phải)* "Trong đồ án, nhóm dùng các widget như Scaffold, ListView, TabBar, TextField cho ô tìm món, BottomSheet, AlertDialog và Dismissible để vuốt."
 5. "Provider dùng để quản lý trạng thái dùng chung: giỏ hàng, thiết bị và thực đơn."
 6. *(4 ô dưới)* "Ứng dụng được kiểm thử trên máy ảo Pixel 7 Android 13, viết bằng Android Studio với Flutter 3.47; còn API được kiểm thử bằng Swagger và Postman."
 
@@ -159,7 +159,7 @@ Người nhận vai **Demo** nên là người đã chạy app trên máy ảo n
 **Hành động:** Chỉ theo đường đi dữ liệu từ trái sang phải, cuối cùng chỉ dòng chữ nghiêng phía dưới.
 
 1. "Đây là kiến trúc tổng thể của hệ thống."
-2. *(3 ô trái)* "Bên trái là ba vai trò của cùng một ứng dụng: máy gọi món tại bàn, màn hình quầy pha chế và quản lý cửa hàng."
+2. *(3 ô trái)* "Bên trái là ba vai trò của cùng một ứng dụng: máy gọi món tại bàn; màn hình quầy pha chế nhận món, báo xong và duyệt hủy món; và quản lý cửa hàng với doanh thu, bàn, đơn hàng, thực đơn, kho."
 3. *(ô cam)* "Mỗi máy có SQLite riêng để lưu thực đơn, giỏ hàng và đơn đã thanh toán."
 4. *(ô xanh lá)* "Tất cả kết nối về một REST API viết bằng ASP.NET Core 8, dữ liệu nằm trong SQL Server gồm 15 bảng."
 5. *(dòng dưới)* "Luồng chạy: khách gọi món, giỏ lưu trong SQLite; khi thanh toán, app gửi POST /api/orders lên máy chủ; màn hình bếp cứ 5 giây tải hàng đợi một lần; bếp báo xong thì máy tại bàn nhận thông báo; và quản lý xem thống kê."
@@ -171,7 +171,7 @@ Người nhận vai **Demo** nên là người đã chạy app trên máy ảo n
 **Hành động:** Chỉ khung trái → khung phải → quét 8 ô công nghệ.
 
 1. "Môi trường phát triển là Windows 11, Flutter 3.47, Android Studio với máy ảo Pixel 7 và VS Code; máy chủ dùng Visual Studio 2022, .NET 8 và SQL Server; mã nguồn quản lý bằng Git và GitHub."
-2. *(khung phải)* "Về giao diện, nhóm theo nguyên tắc mobile-first: mỗi vai trò chỉ thấy chức năng của mình, thực đơn dạng lưới với nút lớn dễ chạm, giá tiền định dạng kiểu Việt Nam, và luôn hỏi xác nhận trước khi xoá."
+2. *(khung phải)* "Về giao diện, nhóm theo nguyên tắc mobile-first: mỗi vai trò chỉ thấy chức năng của mình, thực đơn trình bày như một tờ menu với nút lớn dễ chạm, giá tiền định dạng kiểu Việt Nam, và luôn hỏi xác nhận trước khi xoá."
 3. *(8 ô)* "Đây là toàn bộ công nghệ nhóm sử dụng."
 4. **Câu chuyển giao:** "Tiếp theo, mời bạn trình bày phần phân tích và thiết kế hệ thống." *(đưa chuột cho Thuyết trình 2)*
 
@@ -185,16 +185,17 @@ Người nhận vai **Demo** nên là người đã chạy app trên máy ảo n
 
 ### Slide 15 – Nghiệp vụ & Tác nhân (~60 giây)
 
-**Hành động:** 5 vòng tròn hiện lần lượt từ trái sang phải, chỉ theo từng vòng. Sau đó chỉ lần lượt 4 thẻ tác nhân.
+**Hành động:** 7 vòng tròn hiện lần lượt từ trái sang phải, chỉ theo từng vòng. Sau đó chỉ lần lượt 4 thẻ tác nhân.
 
-1. "Quy trình nghiệp vụ là một vòng khép kín 5 bước."
-2. "Bước 1, khởi tạo: mỗi máy tính bảng được gán vai trò và gán bàn."
+1. "Quy trình nghiệp vụ là một vòng khép kín 7 bước."
+2. "Bước 1, cấu hình: mỗi máy tính bảng được gán vai trò và gán bàn."
 3. "Bước 2, khách gọi món. Bước 3, khách thanh toán."
 4. "Bước 4, quầy pha chế làm món. Bước 5, báo món đã xong cho bàn."
-5. *(thẻ 1)* "Hệ thống có bốn tác nhân. Khách hàng dùng máy tại bàn để xem và tìm món, gọi món, thanh toán QR, và xin hủy món chưa pha; không cần đăng nhập."
-6. *(thẻ 2)* "Nhân viên phục vụ dùng chung máy tại bàn để gọi món giúp khách và theo dõi trạng thái món."
-7. *(thẻ 3)* "Nhân viên pha chế xem món chờ theo từng đơn, báo món xong, bấm nhầm thì hoàn tác, và duyệt hoặc từ chối yêu cầu hủy món; màn hình này không hiện tiền."
-8. *(thẻ 4)* "Quản trị viên xem doanh thu và đơn hàng, dọn bàn khi khách về, quản lý thực đơn và kho. Muốn đổi vai trò của máy phải nhập mật khẩu quản lý."
+5. "Bước 6, khách có thể xin hủy món chưa pha và quầy duyệt. Bước 7, quản lý xem doanh thu và dọn bàn khi khách về để đóng phiên."
+6. *(thẻ 1)* "Hệ thống có bốn tác nhân. Khách hàng dùng máy tại bàn để xem và tìm món, gọi món, thanh toán QR, và xin hủy món chưa pha; không cần đăng nhập."
+7. *(thẻ 2)* "Nhân viên phục vụ dùng chung máy tại bàn để gọi món giúp khách và theo dõi trạng thái món."
+8. *(thẻ 3)* "Nhân viên pha chế xem món chờ theo từng đơn, báo món xong, bấm nhầm thì hoàn tác, và duyệt hoặc từ chối yêu cầu hủy món; màn hình này không hiện tiền."
+9. *(thẻ 4)* "Quản trị viên xem doanh thu và đơn hàng, dọn bàn khi khách về, quản lý thực đơn và kho. Muốn đổi vai trò của máy phải nhập mật khẩu quản lý."
 
 **Bấm →**
 
@@ -283,7 +284,7 @@ Người nhận vai **Demo** nên là người đã chạy app trên máy ảo n
 ### Slide 22 – Demo ứng dụng (~10 giây)
 
 1. "Em xin demo ứng dụng trên máy ảo Pixel 7, Android 13; máy chủ API và SQL Server đang chạy trên cùng laptop."
-2. "Em đi theo đúng quy trình 5 bước vừa trình bày: cấu hình, gọi món, thanh toán, quầy pha chế và quản lý."
+2. "Em đi theo đúng quy trình vừa trình bày: cấu hình, gọi món, thanh toán, hủy món, quầy pha chế và quản lý."
 
 **Bấm →**
 

@@ -42,7 +42,7 @@ Giao diện tiếng Việt, phong cách tối giản: nền kem, chữ nâu espr
 │   │   ├── data/            SQLite: DatabaseHelper + các Repository
 │   │   ├── models/          MenuItem, Order, Report (fromJson / toMap)
 │   │   ├── providers/       DeviceProvider, CartProvider, MenuProvider
-│   │   ├── services/        ApiService (REST), EmailService, PdfService
+│   │   ├── services/        ApiService (REST), EmailService
 │   │   ├── screens/         setup / order / kitchen / admin
 │   │   ├── widgets/         PaymentPopup, DoiVaiTroButton
 │   │   ├── theme/           AppColors, AppText, AppTheme (giao diện toàn app)
