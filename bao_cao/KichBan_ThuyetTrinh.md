@@ -107,7 +107,7 @@ Người nhận vai **Demo** nên là người đã chạy app trên máy ảo n
 
 1. "Mục tiêu tổng quát là số hoá quy trình phục vụ tại quán: khách gọi món tại bàn, bếp nhận món, khách thanh toán QR, và quản lý xem được doanh thu."
 2. "Cụ thể, nhóm xây dựng một ứng dụng Flutter duy nhất nhưng có ba vai trò: máy gọi món tại bàn, màn hình quầy pha chế và trang quản lý."
-3. "Ứng dụng có thực đơn theo danh mục, giỏ hàng có ghi chú, thanh toán QR và báo món đã xong."
+3. "Ứng dụng có thực đơn theo danh mục, tìm món, giỏ hàng có ghi chú, thanh toán QR, báo món đã xong và hủy món."
 4. "SharedPreferences lưu cấu hình thiết bị, SQLite lưu thực đơn, giỏ hàng và lịch sử thanh toán ngay trên máy; còn ASP.NET Core Web API và SQL Server là dữ liệu dùng chung cho mọi máy."
 5. *(chỉ 4 ô)* "Tóm lại bằng con số: 3 vai trò trong một ứng dụng, 15 bảng trên SQL Server, 4 bảng SQLite trên mỗi máy, và cứ 5 giây bếp với bàn lại tự cập nhật một lần."
 
@@ -117,7 +117,7 @@ Người nhận vai **Demo** nên là người đã chạy app trên máy ảo n
 
 **Hành động:** Chỉ khung trái → khung cam → khung phải dưới.
 
-1. "Về phạm vi, nhóm đã làm: gọi món tại bàn có ghi chú, thực đơn theo danh mục, thanh toán QR mô phỏng, màn hình bếp báo món xong, trang quản lý doanh thu, bàn, món, kho, và SQLite trên máy."
+1. "Về phạm vi, nhóm đã làm: gọi món tại bàn có ghi chú, thực đơn theo danh mục, thanh toán QR mô phỏng, màn hình bếp báo món xong và duyệt hủy món, trang quản lý doanh thu, bàn, đơn hàng, món, kho, và SQLite trên máy."
 2. "Ngoài ra còn có quản lý bàn theo phiên, dọn bàn khi khách về, và đổi vai trò máy phải nhập mật khẩu quản lý."
 3. *(chỉ khung cam)* "Những gì chưa làm: chưa có cổng thanh toán thật, đồng bộ bằng cách hỏi lại máy chủ mỗi 5 giây, và chưa có đặt bàn online hay in hoá đơn."
 4. *(chỉ khung dưới)* "So với KiotViet hay CukCuk – vốn tính phí và khá nặng – đề tài của nhóm hướng tới giải pháp gọn nhẹ hơn."
