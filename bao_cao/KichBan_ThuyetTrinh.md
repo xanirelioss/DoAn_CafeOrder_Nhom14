@@ -119,7 +119,7 @@ Người nhận vai **Demo** nên là người đã chạy app trên máy ảo n
 
 1. "Về phạm vi, nhóm đã làm: gọi món tại bàn có ghi chú, thực đơn theo danh mục, thanh toán QR mô phỏng, màn hình bếp báo món xong và duyệt hủy món, trang quản lý doanh thu, bàn, đơn hàng, món, kho, và SQLite trên máy."
 2. "Ngoài ra còn có quản lý bàn theo phiên, dọn bàn khi khách về, và đổi vai trò máy phải nhập mật khẩu quản lý."
-3. *(chỉ khung cam)* "Những gì chưa làm: chưa có cổng thanh toán thật, đồng bộ bằng cách hỏi lại máy chủ mỗi 5 giây, và chưa có đặt bàn online hay in hoá đơn."
+3. *(chỉ khung cam)* "Còn giới hạn: chưa có cổng thanh toán thật; đồng bộ giữa các máy chưa tức thì, vì app đang hỏi lại máy chủ mỗi 5 giây; và chưa có đặt bàn online hay in hoá đơn."
 4. *(chỉ khung dưới)* "So với KiotViet hay CukCuk – vốn tính phí và khá nặng – đề tài của nhóm hướng tới giải pháp gọn nhẹ hơn."
 
 **Bấm →**
